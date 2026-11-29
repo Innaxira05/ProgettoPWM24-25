@@ -52,6 +52,7 @@ function paginazione(q) {
  *     responses:
  *       200: { description: Lista piatti del catalogo }
  */
+
 // GET /api/dishes/catalog (pubblica) -> ricerca nel catalogo comune (ristorante = null)
 router.get('/catalog', async (req, res) => {
   const { limit, skip } = paginazione(req.query);

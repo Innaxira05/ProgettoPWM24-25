@@ -211,6 +211,29 @@
 
     .field input::placeholder { color: var(--clr-muted); }
 
+    /* ---- Pulsante mostra/nascondi password ---- mod 29-11-2026*/
+    .field__pw { position: relative; }
+    .field__pw input { padding-right: 5.2rem; }      /* spazio per il pulsante dentro il campo */
+
+    .pw-toggle {
+      position: absolute;
+      top: 50%;
+      right: 0.5rem;
+      transform: translateY(-50%);
+      background: none;
+      border: 0;
+      padding: 0.35rem 0.5rem;
+      cursor: pointer;
+      font-family: var(--font-mono);
+      font-size: 0.65rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--clr-muted);
+      border-radius: var(--radius-sm);
+    }
+    .pw-toggle:hover,
+    .pw-toggle:focus-visible { color: var(--clr-accent); outline: none; }
+
     /* Select custom arrow */
     .field select {
       background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%237a7670' stroke-width='2'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
@@ -531,6 +554,28 @@
        SCRIPT
        ============================================ -->
   <script>
+    /* ---------- Mostra / nascondi password ---------- mod 29-11-2026*/
+    // Per ogni campo password: lo mette dentro un contenitore e aggiunge il pulsante
+    document.querySelectorAll('input[type="password"]').forEach((input) => {
+      const wrap = document.createElement('div');
+      wrap.className = 'field__pw';
+      input.parentNode.insertBefore(wrap, input);   // il contenitore prende il posto del campo
+      wrap.appendChild(input);                      // il campo ci entra dentro
+
+      const btn = document.createElement('button');
+      btn.type = 'button';                          // senza questo il click invierebbe il form
+      btn.className = 'pw-toggle';
+      btn.textContent = 'Mostra';
+      btn.setAttribute('aria-label', 'Mostra password');
+      btn.addEventListener('click', () => {
+        const nascosta = input.type === 'password';
+        input.type = nascosta ? 'text' : 'password';  // il trucco: si cambia il type del campo
+        btn.textContent = nascosta ? 'Nascondi' : 'Mostra';
+        btn.setAttribute('aria-label', nascosta ? 'Nascondi password' : 'Mostra password');
+      });
+      wrap.appendChild(btn);
+    });
+
     /* ---------- Tab switching ---------- */
     const tabLogin    = document.getElementById('tab-login');
     const tabRegister = document.getElementById('tab-register');

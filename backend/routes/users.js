@@ -37,6 +37,7 @@ async function costruisciProfilo(userId) {
  *       200: { description: Profilo }
  *       401: { description: Non autenticato }
  */
+
 // GET /api/users/me -> profilo completo dell'utente corrente
 router.get('/me', async (req, res) => {
   const profilo = await costruisciProfilo(req.utente.id);

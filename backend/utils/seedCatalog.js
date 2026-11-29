@@ -4,13 +4,15 @@ const Dish = require('../models/Dish');
 const { derivaAllergeni } = require('./allergens');
 
 /**
- * Converte un elemento del JSON del professore in un documento Dish "da catalogo".
- * Supporta il formato stile TheMealDB (idMeal, strMeal, strCategory, strIngredient1..20...)
- * e un formato gia' normalizzato (nome, tipologia, ingredienti...).
- * ADATTA QUI se meals_1.json ha una struttura diversa.
+ * Converte un piatto del JSON del professore (formato TheMealDB) in un documento Dish del catalogo.
+ * Nel JSON gli ingredienti stanno nell'array "ingredients" (le dosi in "measures"):
+ * li leggiamo da lì; il ripiego su strIngredient1..20 resta per altri formati.
  */
 function mappaPiatto(m) {
-  let ingredienti = Array.isArray(m.ingredienti) ? m.ingredienti : [];
+  let ingredienti = Array.isArray(m.ingredienti) ? m.ingredienti
+                  : Array.isArray(m.ingredients) ? m.ingredients : [];
+  // pulizia: tutto stringa, senza spazi ai bordi, senza elementi vuoti
+  ingredienti = ingredienti.map((i) => String(i).trim()).filter(Boolean);
   if (!ingredienti.length) {
     for (let i = 1; i <= 20; i++) {
       const ing = (m[`strIngredient${i}`] || '').trim();
@@ -19,15 +21,15 @@ function mappaPiatto(m) {
   }
   const nome = m.strMeal || m.nome || m.name;
   return {
-    sourceId: String(m.idMeal ?? m.id ?? nome),
+    sourceId: String(m.idMeal ?? m.id ?? nome),   // id originale: evita duplicati se rilanci il seed
     nome,
     tipologia: m.strCategory || m.tipologia || m.category || 'Altro',
     area: m.strArea || m.area || null,
     istruzioni: m.strInstructions || m.istruzioni || null,
     immagine: m.strMealThumb || m.immagine || m.image || null,
     ingredienti,
-    allergeni: m.allergeni || derivaAllergeni(ingredienti),
-    prezzo: null,        // il prezzo lo decide il ristoratore quando aggiunge il piatto al menu
+    allergeni: m.allergeni || derivaAllergeni(ingredienti), // il JSON non li ha: li ricaviamo
+    prezzo: null,        // lo decide il ristoratore quando aggiunge il piatto al menu
     ristorante: null,    // null = piatto del catalogo comune
   };
 }

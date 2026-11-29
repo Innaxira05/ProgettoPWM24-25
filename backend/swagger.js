@@ -43,5 +43,6 @@ module.exports = swaggerJsdoc({
       },
     },
   },
-  apis: [path.join(__dirname, 'routes', '*.js')],
+  // la ricerca dei file vuole "/" anche su Windows: path.join produce "\" e non trova nulla
+  apis: [path.join(__dirname, 'routes', '*.js').replace(/\\/g, '/')],
 });

@@ -23,6 +23,7 @@ router.param('id', validateId);
  *     responses:
  *       200: { description: Lista ristoranti }
  */
+
 // GET /api/restaurants?nome=&luogo=&piatto=   (pubblica)
 // Ricerche richieste dalla traccia: per luogo, per nome e per piatto.
 router.get('/', async (req, res) => {
