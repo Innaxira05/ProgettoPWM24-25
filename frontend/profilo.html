@@ -3,9 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>FastFood — Il mio Profilo</title>
+  <title>FastFood_INNA — Il mio Profilo</title>
   <link rel="stylesheet" href="style.css" />
   <link rel="stylesheet" href="profilo.css" />
+  <style>
+    /* Pulsante della navbar che resta visibile anche su mobile
+       (in style.css i .btn--ghost della navbar spariscono sotto i 768 px) */
+    .btn--keep { display: inline-flex !important; }
+  </style>
 </head>
 <body>
 
@@ -14,11 +19,14 @@
     
     <a class="navbar__logo" href="index.html" aria-label="FastFood Home">
       <div class="navbar__logo-icon" aria-hidden="true">🍔</div>
-      <span class="navbar__logo-wordmark">Fast<span>Food</span></span>
+      <span class="navbar__logo-wordmark">Fast<span>Food_INNA</span></span>
     </a>
 
     <div class="navbar__actions">
-      <a href="index.html" class="btn btn--ghost">Torna alla Home</a>
+      <!-- Cliente: "Ristoranti" (elenco). Ristoratore: "Il mio ristorante". Testo e link li imposta renderHeaderProfilo -->
+      <a href="ristorante.html" class="btn btn--ghost btn--keep" id="nav-ristoranti">Ristoranti</a>
+      <a href="index.html" class="btn btn--ghost">Home</a>
+      <button type="button" class="btn btn--accent" id="btn-logout">Esci</button>
     </div>
 
   </header>
@@ -225,7 +233,7 @@
        BASE_URL: prefisso per tutte le chiamate API REST.
        Cambia in produzione con l'URL del server reale.
     ────────────────────────────────────────────── */
-    const BASE_URL = 'http://localhost:3000/api';
+    const BASE_URL = '/api';
 
     /* ──────────────────────────────────────────────
        GUARD DI AUTENTICAZIONE
@@ -277,6 +285,8 @@
        In attesa della risposta mostra i dati base dal JWT.
     ────────────────────────────────────────────── */
     async function caricaProfilo() {
+      if (!payload) return;   // non loggato: è già in corso il redirect al login
+
       // Mostra subito i dati dal JWT (ottimistic UI)
       renderHeaderProfilo(payload);
 
@@ -316,6 +326,16 @@
 
       // Mostra/nasconde i campi specifici per ruolo nel form modifica
       toggleCampiRuolo(ruolo);
+
+      // Link in navbar: il cliente sfoglia i ristoranti, il ristoratore apre la propria vetrina
+      const nav = document.getElementById('nav-ristoranti');
+      if (ruolo === 'ristoratore') {
+        nav.textContent = 'Il mio ristorante';
+        nav.href = 'ristorante.html?me=1';
+      } else {
+        nav.textContent = 'Ristoranti';
+        nav.href = 'ristorante.html';
+      }
     }
 
     /* ──────────────────────────────────────────────
@@ -326,32 +346,56 @@
       const grid  = document.getElementById('info-grid');
       const ruolo = (utente.ruolo || '').toLowerCase();
 
-      // Campi comuni
+      // Helper: un elenco (preferenze, allergie) diventa "a, b, c" oppure "—" se vuoto
+      const elenco = (a) => (Array.isArray(a) && a.length ? a.join(', ') : '—');
+
+      // Campi comuni a entrambi i ruoli
       const campi = [
-        { label: 'Username',  value: utente.username  || '—' },
-        { label: 'Email',     value: utente.email     || '—' },
-        { label: 'Telefono',  value: utente.telefono  || '—' },
-        { label: 'Ruolo',     value: ruolo === 'ristoratore' ? 'Ristoratore' : 'Cliente' },
+        { label: 'Username',       value: utente.username || '—' },
+        { label: 'Email',          value: utente.email    || '—' },
+        { label: 'Nome e cognome', value: [utente.nome, utente.cognome].filter(Boolean).join(' ') || '—' },
+        { label: 'Telefono',       value: utente.telefono || '—' },
+        { label: 'Ruolo',          value: ruolo === 'ristoratore' ? 'Ristoratore' : 'Cliente' },
       ];
 
       // Campi aggiuntivi per il cliente
       if (ruolo === 'cliente') {
-        campi.push({ label: 'Indirizzo di consegna', value: utente.indirizzo || '—' });
+        const pag = utente.pagamento && utente.pagamento.ultime4
+          ? (utente.pagamento.tipo === 'carta_prepagata' ? 'Carta prepagata' : 'Carta di credito') +
+            ' •••• ' + utente.pagamento.ultime4
+          : '—';
+        campi.push({ label: 'Indirizzo di consegna',  value: utente.indirizzo || '—' });
+        campi.push({ label: 'Metodo di pagamento',    value: pag });
+        campi.push({ label: 'Preferenze',             value: elenco(utente.preferenze) });
+        campi.push({ label: 'Allergie',               value: elenco(utente.allergie) });
       }
 
       // Campi aggiuntivi per il ristoratore
       if (ruolo === 'ristoratore') {
-        campi.push({ label: 'Nome ristorante',     value: utente.nomeRistorante      || '—' });
+        campi.push({ label: 'Nome ristorante',      value: utente.nomeRistorante      || '—' });
         campi.push({ label: 'Indirizzo ristorante', value: utente.indirizzoRistorante || '—' });
+        campi.push({ label: 'Partita IVA',          value: utente.piva                || '—' });
       }
 
-      // Costruisce l'HTML
-      grid.innerHTML = campi.map(c => `
-        <div class="info-row">
-          <span class="info-label">${c.label}</span>
-          <span class="info-value">${c.value}</span>
-        </div>
-      `).join('');
+      // Data di iscrizione (arriva dal database come data ISO)
+      if (utente.createdAt) {
+        campi.push({ label: 'Iscritto dal', value: new Date(utente.createdAt).toLocaleDateString('it-IT') });
+      }
+
+      // Costruisce le righe con textContent: i dati dell'utente non vengono mai
+      // interpretati come HTML (evita l'iniezione di codice).
+      grid.replaceChildren(...campi.map((c) => {
+        const riga = document.createElement('div');
+        riga.className = 'info-row';
+        const etichetta = document.createElement('span');
+        etichetta.className = 'info-label';
+        etichetta.textContent = c.label;
+        const valore = document.createElement('span');
+        valore.className = 'info-value';
+        valore.textContent = c.value;
+        riga.append(etichetta, valore);
+        return riga;
+      }));
     }
 
     /* ──────────────────────────────────────────────
@@ -434,6 +478,7 @@
 
         const data = await res.json();
         if (!res.ok) throw new Error(data.message || 'Errore durante la modifica');
+        if (data.token) localStorage.setItem('ff_token', data.token);   // token aggiornato (es. nuovo username)
 
         feedback.textContent = '✓ Profilo aggiornato con successo.';
         feedback.classList.add('form-feedback--success');

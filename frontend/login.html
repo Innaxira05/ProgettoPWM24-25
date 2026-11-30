@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>FastFood — Accedi o Registrati</title>
+  <title>FastFood_INNA — Accedi o Registrati</title>
   <meta name="description" content="Accedi o crea un account FastFood per ordinare i tuoi piatti preferiti." />
   <link rel="stylesheet" href="style.css" />
 
@@ -383,7 +383,7 @@
     
     <a class="navbar__logo" href="index.html" aria-label="FastFood Home">
       <div class="navbar__logo-icon" aria-hidden="true">🍔</div>
-      <span class="navbar__logo-wordmark">Fast<span>Food</span></span>
+      <span class="navbar__logo-wordmark">Fast<span>Food_INNA</span></span>
     </a>
 
     <div class="navbar__actions">
@@ -676,7 +676,10 @@
           showAlert('login-alert', '✓ Accesso effettuato! Reindirizzamento…', 'success');
           // Salva token se il backend lo restituisce
           if (data.token) localStorage.setItem('ff_token', data.token);
-          setTimeout(() => { window.location.href = 'index.html'; }, 1200);
+          // Dopo il login: il cliente va al profilo, il ristoratore alla vetrina del suo ristorante (mod. 30/11)
+          const ruolo = data.user && data.user.ruolo;
+          const destinazione = ruolo === 'ristoratore' ? 'ristorante.html?me=1' : 'profilo.html';
+          setTimeout(() => { window.location.href = destinazione; }, 1000);
         } else {
           showAlert('login-alert', data.message || 'Credenziali non valide.', 'error');
         }

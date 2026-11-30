@@ -1,0 +1,53 @@
+/* ordini.css — stili condivisi da ordini.html e consegne.html */
+[hidden] { display: none !important; }
+.btn--keep { display: inline-flex !important; }   /* .btn--ghost è nascosto su mobile: questo lo mantiene */
+.nav-actions { display: inline-flex; gap: .5rem; align-items: center; }
+
+.ord-main { padding: calc(68px + 2.5rem) 0 4rem; min-height: 100svh; }   /* 68px = altezza navbar fissa */
+.ord-head p { color: var(--clr-muted); max-width: 40rem; margin-top: .5rem; }
+
+.ord-toolbar { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; margin: 1.5rem 0 1rem; }
+.ord-toolbar label { font-family: 'Space Mono', monospace; font-size: .7rem; text-transform: uppercase; letter-spacing: .08em; color: var(--clr-muted); }
+.ord-toolbar select { padding: .55rem .8rem; border: 1px solid var(--clr-border, #dbe3ef); border-radius: 8px; background: #fff; font: inherit; }
+.ord-count { font-family: 'Space Mono', monospace; font-size: .75rem; color: var(--clr-muted); margin-left: auto; }
+
+.ord-list { display: grid; gap: 1rem; }
+.ord-card { background: #fff; border: 1px solid var(--clr-border, #dbe3ef); border-radius: 16px; padding: 1.25rem 1.5rem; display: grid; gap: 1rem; }
+.ord-card__top { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; }
+.ord-card__title { font-size: 1.4rem; margin: 0; }
+.ord-card__date { margin: .2rem 0 0; color: var(--clr-muted); font-size: .85rem; }
+
+.ord-badge { font-family: 'Space Mono', monospace; font-size: .7rem; text-transform: uppercase; letter-spacing: .06em; padding: .35rem .75rem; border-radius: 999px; white-space: nowrap; background: #eef2f9; color: #44546f; }
+.ord-badge--in_preparazione { background: #fff3e0; color: #b25e00; }
+.ord-badge--in_consegna { background: #e3f0ff; color: #1b5fc7; }
+.ord-badge--consegnato { background: #e4f6ea; color: #1d7a3f; }
+
+.steps { list-style: none; display: flex; gap: .4rem; padding: 0; margin: 0; }
+.steps__item { flex: 1; text-align: center; font-size: .7rem; padding-top: .6rem; color: var(--clr-muted); border-top: 4px solid #e2e8f2; font-family: 'Space Mono', monospace; text-transform: uppercase; }
+.steps__item.is-done { border-top-color: var(--clr-accent, #2E7CF6); color: var(--clr-text, #1c2434); }
+.steps__item.is-now { font-weight: 700; }
+
+.ord-tags { display: flex; flex-wrap: wrap; gap: .5rem; }
+.ord-tag { font-size: .8rem; background: #f1f5fb; border-radius: 999px; padding: .25rem .7rem; }
+
+.ord-righe { list-style: none; padding: 0; margin: 0; display: grid; gap: .35rem; }
+.ord-righe li { display: flex; justify-content: space-between; gap: 1rem; font-size: .95rem; }
+.ord-righe li span:last-child { font-family: 'Space Mono', monospace; color: var(--clr-muted); }
+
+.ord-card__bottom { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .75rem; border-top: 1px solid var(--clr-border, #dbe3ef); padding-top: .9rem; }
+.ord-totali { display: grid; gap: .1rem; font-size: .85rem; color: var(--clr-muted); }
+.ord-totali strong { font-size: 1.15rem; color: var(--clr-text, #1c2434); }
+.ord-nota { font-size: .82rem; color: var(--clr-muted); }
+
+.stato { text-align: center; padding: 3rem 1rem; color: var(--clr-muted); }
+.stato--errore { color: #d33; }
+
+@media (max-width: 768px) {
+  .ord-card { padding: 1rem; }
+  .ord-card__top { flex-direction: column; }
+  .steps__item { font-size: .6rem; }
+  .ord-count { margin-left: 0; width: 100%; }
+}
+
+/* Su schermi piccoli il logo è lungo: Accedi/Esci restano nel menu a tendina (hamburger) */
+@media (max-width: 480px) { .nav-actions { display: none; } }

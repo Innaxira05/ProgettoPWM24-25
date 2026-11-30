@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FastFood_INNA — Consegne</title>
+  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="ordini.css" />
+</head>
+<body>
+
+  <!-- ============================================
+       NAVBAR: le 4 voci dei macro-scenari + pulsanti di accesso.
+       I pulsanti (Accedi/Registrati oppure Esci) li disegna JS in base al login.
+       ============================================ -->
+  <header class="navbar" id="navbar" role="banner">
+    <a class="navbar__logo" href="index.html" aria-label="FastFood_INNA Home">
+      <div class="navbar__logo-icon" aria-hidden="true">🍔</div>
+      <span class="navbar__logo-wordmark">Fast<span>Food_INNA</span></span>
+    </a>
+    <nav aria-label="Navigazione principale">
+      <ul class="navbar__links">
+        <li><a href="profilo.html">Profilo</a></li>
+        <li><a id="nav-ristorante" href="ristorante.html">Ristorante</a></li>
+        <li><a href="ordini.html">Ordini</a></li>
+        <li><a href="consegne.html" aria-current="page">Consegne</a></li>
+      </ul>
+    </nav>
+    <div class="navbar__actions">
+      <span id="nav-actions" class="nav-actions"></span>
+      <button class="navbar__hamburger" id="hamburger"
+              aria-label="Apri menu" aria-expanded="false" aria-controls="mobile-drawer">
+        <span></span><span></span><span></span>
+      </button>
+    </div>
+  </header>
+
+  <nav class="mobile-drawer" id="mobile-drawer" aria-label="Menu mobile" aria-hidden="true">
+    <a href="profilo.html">Profilo</a>
+    <a id="drawer-ristorante" href="ristorante.html">Ristorante</a>
+    <a href="ordini.html">Ordini</a>
+    <a href="consegne.html">Consegne</a>
+    <a id="drawer-accesso" href="login.html">Accedi</a>
+  </nav>
+
+  <main class="ord-main">
+    <div class="container">
+      <div class="ord-head">
+        <h1 class="section__title">Le mie <span>consegne</span></h1>
+        <p id="ord-sub">Segui le tue consegne a domicilio e conferma quando le ricevi.</p>
+      </div>
+
+      <div class="ord-toolbar">
+        <label for="f-stato">Stato</label>
+        <select id="f-stato">
+          <option value="">Tutti</option>
+          <option value="ordinato">Ordinato</option>
+          <option value="in_preparazione">In preparazione</option>
+          <option value="in_consegna">In consegna</option>
+          <option value="consegnato">Consegnato</option>
+        </select>
+        <span class="ord-count" id="ord-count" aria-live="polite"></span>
+      </div>
+
+      <p class="stato" id="stato" role="status" hidden></p>
+      <div class="ord-list" id="ord-list"></div>
+    </div>
+  </main>
+
+  <footer class="footer" role="contentinfo">
+    <div class="container footer__inner">
+      <span class="footer__copy">© 2025 FastFood_INNA · Progetto PWM UniMI</span>
+      <ul class="footer__links" aria-label="Link footer">
+        <li><a href="/privacy">Privacy</a></li>
+        <li><a href="/termini">Termini</a></li>
+        <li><a href="/contatti">Contatti</a></li>
+      </ul>
+    </div>
+  </footer>
+
+  <script>
+    const API = '/api';
+    const ENDPOINT = '/deliveries';   // lista: GET /api/orders oppure GET /api/deliveries
+    const SOLO_DOMICILIO = true;
+
+
+    /* ══════════════════════════════════════════════
+       FUNZIONI DI SUPPORTO
+       ══════════════════════════════════════════════ */
+
+    /**
+     * Crea un elemento DOM in modo sicuro: i testi passano da textContent,
+     * quindi un nome tipo "<b>x</b>" resta testo e non diventa HTML (anti-XSS).
+     */
+    function h(tag, props = {}, ...children) {
+      const node = document.createElement(tag);
+      for (const [k, v] of Object.entries(props)) {
+        if (k === 'class')           node.className = v;
+        else if (k === 'text')       node.textContent = v;
+        else if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
+        else                         node.setAttribute(k, v);
+      }
+      children.flat().forEach((c) => { if (c != null) node.append(c); });
+      return node;
+    }
+
+    /**
+     * Legge la sessione dal token JWT salvato al login (localStorage "ff_token").
+     * La firma la verifica il server a ogni API protetta: qui serve solo per
+     * sapere chi è loggato (username, ruolo) e se il token è scaduto.
+     * @returns {{token:string, username:string, ruolo:string}|null}
+     */
+    function leggiSessione() {
+      const token = localStorage.getItem('ff_token');
+      if (!token) return null;
+      try {
+        const p = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+        if (p.exp && p.exp * 1000 < Date.now()) { localStorage.removeItem('ff_token'); return null; }
+        return { token, username: p.username, ruolo: p.ruolo };
+      } catch { localStorage.removeItem('ff_token'); return null; }
+    }
+
+    /**
+     * Chiamata alle API REST con il token JWT nell'header Authorization.
+     * Se il server risponde con errore lancia un Error con .status e il messaggio.
+     */
+    async function api(metodo, percorso, token) {
+      const res = await fetch(API + percorso, {
+        method: metodo,
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      let dati = null;
+      try { dati = await res.json(); } catch { /* risposta senza JSON */ }
+      if (!res.ok) {
+        const err = new Error((dati && dati.message) || `Errore ${res.status}`);
+        err.status = res.status;
+        throw err;
+      }
+      return dati;
+    }
+
+    const eur   = (n) => Number(n || 0).toLocaleString('it-IT', { style: 'currency', currency: 'EUR' });
+    const data  = (d) => new Date(d).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' });
+    const ETICHETTE = { ordinato: 'Ordinato', in_preparazione: 'In preparazione', in_consegna: 'In consegna', consegnato: 'Consegnato' };
+    const FASI = ['ordinato', 'in_preparazione', 'in_consegna', 'consegnato'];
+
+    /** Navbar: link "Ristorante" giusto per il ruolo + pulsante Accedi/Esci. */
+    function disegnaNavbar(sessione) {
+      const box = document.getElementById('nav-actions');
+      box.replaceChildren();
+      const linkRist = sessione && sessione.ruolo === 'ristoratore' ? 'ristorante.html?me=1' : 'ristorante.html';
+      document.getElementById('nav-ristorante').href = linkRist;
+      document.getElementById('drawer-ristorante').href = linkRist;
+      const acc = document.getElementById('drawer-accesso');
+      if (!sessione) {
+        box.append(h('a', { class: 'btn btn--ghost btn--keep', href: 'login.html' }, 'Accedi'),
+                   h('a', { class: 'btn btn--accent', href: 'login.html?mode=register' }, 'Registrati'));
+        return;
+      }
+      const esci = () => { localStorage.removeItem('ff_token'); window.location.href = 'login.html'; };
+      box.append(h('button', { class: 'btn btn--accent', type: 'button', onclick: esci }, 'Esci'));
+      acc.textContent = 'Esci';
+      acc.href = '#';
+      acc.addEventListener('click', (e) => { e.preventDefault(); esci(); });
+    }
+
+    const elStato = document.getElementById('stato');
+    function mostraStato(testo, errore = false) {
+      elStato.textContent = testo;
+      elStato.className = 'stato' + (errore ? ' stato--errore' : '');
+      elStato.hidden = false;
+    }
+
+    /** Barra a 4 fasi (ordinato → in preparazione → in consegna → consegnato). */
+    function barraStato(o) {
+      // per il ritiro la fase "in consegna" non esiste: la saltiamo
+      const fasi = o.modalita === 'ritiro' ? FASI.filter((f) => f !== 'in_consegna') : FASI;
+      const idx = fasi.indexOf(o.stato);
+      return h('ol', { class: 'steps', 'aria-label': 'Stato ordine' },
+        fasi.map((f, i) => h('li', { class: 'steps__item' + (i <= idx ? ' is-done' : '') + (i === idx ? ' is-now' : '') }, ETICHETTE[f])));
+    }
+
+    /** Scheda di un ordine. `azioni` = eventuale bottone (avanza / conferma ricezione). */
+    function schedaOrdine(o, ruolo) {
+      const chi = ruolo === 'ristoratore' ? 'Ordine #' + String(o._id).slice(-6).toUpperCase() : (o.ristoranteNome || 'Ristorante');
+      const righe = (o.righe || []).map((r) =>
+        h('li', {}, h('span', { text: `${r.quantita} × ${r.nome}` }), h('span', { text: eur(r.prezzoUnitario * r.quantita) })));
+      const dettagli = [
+        h('span', { class: 'ord-tag', text: o.modalita === 'domicilio' ? '🛵 Domicilio' : '🏪 Ritiro in sede' })
+      ];
+      if (o.modalita === 'domicilio' && o.indirizzoConsegna) dettagli.push(h('span', { class: 'ord-tag', text: '📍 ' + o.indirizzoConsegna }));
+      if (o.modalita === 'domicilio' && o.distanzaKm != null) dettagli.push(h('span', { class: 'ord-tag', text: o.distanzaKm + ' km' }));
+      if (o.modalita === 'ritiro' && o.tempoAttesaMin != null) dettagli.push(h('span', { class: 'ord-tag', text: '⏱ ~' + o.tempoAttesaMin + ' min' }));
+
+      const card = h('article', { class: 'ord-card' },
+        h('header', { class: 'ord-card__top' },
+          h('div', {}, h('h2', { class: 'ord-card__title', text: chi }), h('p', { class: 'ord-card__date', text: data(o.createdAt) })),
+          h('span', { class: 'ord-badge ord-badge--' + o.stato, text: ETICHETTE[o.stato] || o.stato })),
+        barraStato(o),
+        h('div', { class: 'ord-tags' }, dettagli),
+        h('ul', { class: 'ord-righe' }, righe),
+        h('footer', { class: 'ord-card__bottom' },
+          h('div', { class: 'ord-totali' },
+            o.costoConsegna ? h('span', { text: 'Consegna ' + eur(o.costoConsegna) }) : null,
+            h('strong', { text: 'Totale ' + eur(o.totale) })),
+          h('div', { class: 'ord-azioni', 'data-id': o._id })));
+      return card;
+    }
+
+    /* ══════════════════════════════════════════════
+       PAGINA CONSEGNE
+       Mostra solo gli ordini a domicilio.
+       Cliente    → segue la consegna e, quando arriva, conferma la ricezione
+       Ristoratore→ vede le consegne del proprio ristorante (sola lettura)
+       ══════════════════════════════════════════════ */
+    const sessione = leggiSessione();
+    let timer = null;
+
+    /**
+     * PATCH /api/deliveries/:id/ricevuto (solo cliente)
+     * Ultimo passo del flusso: il cliente conferma di aver ricevuto l'ordine
+     * (in_consegna → consegnato).
+     */
+    async function ricevuto(id, bottone) {
+      bottone.disabled = true;
+      try {
+        await api('PATCH', `/deliveries/${id}/ricevuto`, sessione.token);
+        await carica();
+      } catch (e) {
+        bottone.disabled = false;
+        alert(e.message);
+      }
+    }
+
+    /**
+     * GET /api/deliveries?stato=  (protetta)
+     * Restituisce solo gli ordini con modalità "domicilio" del cliente
+     * (o del ristorante, se sei ristoratore). Aggiornata ogni 15 s.
+     */
+    async function carica() {
+      const stato = document.getElementById('f-stato').value;
+      try {
+        const consegne = await api('GET', ENDPOINT + (stato ? '?stato=' + stato : ''), sessione.token);
+        const lista = document.getElementById('ord-list');
+        lista.replaceChildren();
+        document.getElementById('ord-count').textContent = consegne.length + (consegne.length === 1 ? ' consegna' : ' consegne');
+        if (!consegne.length) {
+          mostraStato('Nessuna consegna a domicilio per ora.');
+          return;
+        }
+        elStato.hidden = true;
+        consegne.forEach((o) => {
+          const card = schedaOrdine(o, sessione.ruolo);
+          const box = card.querySelector('.ord-azioni');
+          if (sessione.ruolo === 'cliente' && o.stato === 'in_consegna') {
+            box.append(h('button', { class: 'btn btn--accent', type: 'button', onclick: (e) => ricevuto(o._id, e.currentTarget) }, 'Ho ricevuto l’ordine'));
+          } else if (sessione.ruolo === 'cliente' && o.stato !== 'consegnato') {
+            box.append(h('span', { class: 'ord-nota', text: 'In arrivo: potrai confermare la ricezione quando sarà in consegna.' }));
+          }
+          lista.append(card);
+        });
+      } catch (e) {
+        if (e.status === 401) { localStorage.removeItem('ff_token'); window.location.href = 'login.html'; return; }
+        mostraStato(e.message, true);
+      }
+    }
+
+    function avvio() {
+      disegnaNavbar(sessione);
+      if (!sessione) {
+        mostraStato('Per vedere le consegne devi accedere.');
+        elStato.append(document.createElement('br'), h('a', { class: 'btn btn--accent', href: 'login.html', style: 'margin-top:1rem' }, 'Accedi'));
+        document.querySelector('.ord-toolbar').hidden = true;
+        return;
+      }
+      if (sessione.ruolo === 'ristoratore') {
+        document.getElementById('ord-sub').textContent = 'Le consegne a domicilio del tuo ristorante. La ricezione la conferma il cliente.';
+      }
+      document.getElementById('f-stato').addEventListener('change', carica);
+      carica();
+      timer = setInterval(carica, 15000);
+    }
+    avvio();
+
+    /* Hamburger (mobile) */
+    const hamburger = document.getElementById('hamburger');
+    const drawer = document.getElementById('mobile-drawer');
+    const navbar = document.getElementById('navbar');
+    hamburger.addEventListener('click', () => {
+      const isOpen = drawer.classList.toggle('open');
+      navbar.classList.toggle('open', isOpen);
+      hamburger.setAttribute('aria-expanded', isOpen);
+      drawer.setAttribute('aria-hidden', !isOpen);
+      document.body.style.overflow = isOpen ? 'hidden' : '';
+    });
+  </script>
+
+</body>
+</html>

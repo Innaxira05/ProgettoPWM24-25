@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FastFood_INNA — Ristoranti</title>
+  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="ristorante.css" />
+</head>
+<body>
+
+  <!-- ============================================
+       NAVBAR semplificata
+       I pulsanti (Accedi / Profilo / Esci...) sono disegnati da JS
+       in base allo stato di login (vedi disegnaNavbar).
+       ============================================ -->
+  <header class="navbar" id="navbar" role="banner">
+    <a class="navbar__logo" href="index.html" aria-label="FastFood Home">
+      <div class="navbar__logo-icon" aria-hidden="true">🍔</div>
+      <span class="navbar__logo-wordmark">Fast<span>Food_INNA</span></span>
+    </a>
+    <div class="navbar__actions" id="nav-actions"></div>
+  </header>
+
+  <main class="rist-main">
+    <div class="container">
+
+      <!-- ══════════════════════════════════════════
+           VISTA 1 — ELENCO DEI RISTORANTI
+           Pubblica: la possono consultare tutti.
+           Ricerca per nome, luogo e piatto (GET /api/restaurants).
+           ══════════════════════════════════════════ -->
+      <section id="view-elenco" hidden aria-labelledby="elenco-titolo">
+        <div class="rist-head">
+          <h1 class="section__title" id="elenco-titolo">Scegli il <span>ristorante</span></h1>
+          <p>Cerca per nome, per zona o per piatto e apri la vetrina del locale da cui vuoi ordinare.</p>
+        </div>
+
+        <form class="rist-filters" id="form-filtri" role="search" aria-label="Ricerca ristoranti">
+          <div>
+            <label for="f-nome">Nome</label>
+            <input type="search" id="f-nome" placeholder="es. Burger" autocomplete="off" />
+          </div>
+          <div>
+            <label for="f-luogo">Luogo</label>
+            <input type="search" id="f-luogo" placeholder="es. Milano" autocomplete="off" />
+          </div>
+          <div>
+            <label for="f-piatto">Piatto</label>
+            <input type="search" id="f-piatto" placeholder="es. Pizza" autocomplete="off" />
+          </div>
+        </form>
+
+        <p class="rist-count" id="rist-count" aria-live="polite"></p>
+        <div class="rist-grid" id="rist-grid"></div>
+      </section>
+
+      <!-- ══════════════════════════════════════════
+           VISTA 2 — VETRINA DI UN RISTORANTE
+           ristorante.html?id=<id>  -> vetrina pubblica
+           ristorante.html?me=1     -> vetrina del ristoratore loggato
+           ══════════════════════════════════════════ -->
+      <section id="view-vetrina" hidden aria-labelledby="vetrina-nome">
+        <a class="vetrina-back" id="vetrina-back" href="ristorante.html">← Tutti i ristoranti</a>
+
+        <div class="vetrina-hero">
+          <span class="vetrina-badge" id="vetrina-badge" hidden>Il tuo ristorante</span>
+          <h1 class="vetrina-hero__name" id="vetrina-nome">—</h1>
+          <ul class="vetrina-hero__info" id="vetrina-info"></ul>
+        </div>
+
+        <div class="vetrina-notice" id="vetrina-notice" hidden></div>
+
+        <div class="vetrina-toolbar" id="vetrina-toolbar">
+          <div class="chips" id="vetrina-chips" role="group" aria-label="Filtra per tipologia"></div>
+          <div class="vetrina-search">
+            <label for="f-menu">Cerca nel menu</label>
+            <input type="search" id="f-menu" placeholder="es. chicken" autocomplete="off" />
+          </div>
+        </div>
+
+        <p class="rist-count" id="menu-count" aria-live="polite"></p>
+        <div class="dish-grid" id="dish-grid"></div>
+        <p class="nota-allergeni" id="nota-allergeni" hidden>
+          Gli allergeni sono indicativi: sono ricavati automaticamente dagli ingredienti.
+          In caso di allergie chiedi sempre conferma al ristorante.
+        </p>
+      </section>
+
+      <!-- Messaggi: caricamento / errore -->
+      <p class="stato" id="stato" role="status">Caricamento…</p>
+
+    </div>
+  </main>
+
+  <footer class="footer" role="contentinfo">
+    <div class="container footer__inner">
+      <span class="footer__copy">© 2025 FastFood · Progetto PWM UniMI</span>
+      <ul class="footer__links" aria-label="Link footer">
+        <li><a href="/privacy">Privacy</a></li>
+        <li><a href="/termini">Termini</a></li>
+        <li><a href="/contatti">Contatti</a></li>
+      </ul>
+    </div>
+  </footer>
+
+  <script>
+    /* ══════════════════════════════════════════════
+       COSTANTI E FUNZIONI DI SUPPORTO
+       ══════════════════════════════════════════════ */
+
+    // Prefisso delle API. Relativo: funziona se il sito è aperto da http://localhost:3000
+    const API = '/api';
+
+    // Formattatore per i prezzi in euro (es. 8.5 -> "8,50 €")
+    const EURO = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' });
+
+    /**
+     * Crea un elemento DOM in modo sicuro.
+     * I testi vengono inseriti come nodi di testo (mai come HTML): così i dati
+     * che arrivano dal database non possono iniettare codice nella pagina (XSS).
+     * @param {string} tag      nome del tag (es. 'div')
+     * @param {object} props    class, text, on<evento>, oppure attributi HTML
+     * @param {...any} children figli (elementi o stringhe)
+     */
+    function h(tag, props = {}, ...children) {
+      const node = document.createElement(tag);
+      for (const [k, v] of Object.entries(props)) {
+        if (k === 'class')            node.className = v;
+        else if (k === 'text')        node.textContent = v;
+        else if (k.startsWith('on'))  node.addEventListener(k.slice(2), v);
+        else                          node.setAttribute(k, v);
+      }
+      children.flat().forEach((c) => { if (c != null) node.append(c); });
+      return node;
+    }
+
+    /**
+     * Legge la sessione dal token JWT salvato al login (localStorage "ff_token").
+     * Il payload del token contiene { id, username, ruolo, exp }.
+     * NB: qui la firma non si verifica (lo fa il server a ogni API protetta);
+     * serve solo per sapere chi è loggato e disegnare la pagina.
+     * @returns {{token:string, username:string, ruolo:string}|null} null se non loggato o scaduto
+     */
+    function leggiSessione() {
+      const token = localStorage.getItem('ff_token');
+      if (!token) return null;
+      try {
+        const p = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+        if (p.exp && p.exp * 1000 < Date.now()) {       // token scaduto
+          localStorage.removeItem('ff_token');
+          return null;
+        }
+        return { token, username: p.username, ruolo: p.ruolo };
+      } catch {
+        localStorage.removeItem('ff_token');            // token malformato
+        return null;
+      }
+    }
+
+    /**
+     * Chiamata GET alle API REST. Se passi il token invia l'header
+     * "Authorization: Bearer <token>" (serve per le API protette).
+     * In caso di errore HTTP lancia un Error con .status e il messaggio del server.
+     */
+    async function apiGet(percorso, token) {
+      const opzioni = token ? { headers: { Authorization: `Bearer ${token}` } } : {};
+      const res = await fetch(API + percorso, opzioni);
+      let dati = null;
+      try { dati = await res.json(); } catch { /* risposta senza JSON */ }
+      if (!res.ok) {
+        const err = new Error((dati && dati.message) || `Errore ${res.status}`);
+        err.status = res.status;
+        throw err;
+      }
+      return dati;
+    }
+
+    /* ── Messaggi di stato e cambio vista ───────── */
+    const elStato = document.getElementById('stato');
+
+    function mostraStato(testo, errore = false) {
+      elStato.textContent = testo;
+      elStato.className = 'stato' + (errore ? ' stato--errore' : '');
+      elStato.hidden = false;
+    }
+    function nascondiStato() { elStato.hidden = true; }
+
+    function mostraVista(id) {
+      document.getElementById('view-elenco').hidden  = id !== 'elenco';
+      document.getElementById('view-vetrina').hidden = id !== 'vetrina';
+    }
+
+    /* ══════════════════════════════════════════════
+       NAVBAR — cambia in base al login
+       ══════════════════════════════════════════════ */
+    function disegnaNavbar(sessione) {
+      const box = document.getElementById('nav-actions');
+      box.replaceChildren();
+      if (!sessione) {
+        box.append(
+          h('a', { class: 'btn btn--ghost btn--keep', href: 'login.html' }, 'Accedi'),
+          h('a', { class: 'btn btn--accent', href: 'login.html?mode=register' }, 'Registrati')
+        );
+        return;
+      }
+      if (sessione.ruolo === 'ristoratore') {
+        box.append(h('a', { class: 'btn btn--ghost btn--keep', href: 'ristorante.html?me=1' }, 'Il mio ristorante'));
+      } else {
+        box.append(h('a', { class: 'btn btn--ghost btn--keep', href: 'ristorante.html' }, 'Ristoranti'));
+      }
+      box.append(
+        h('a', { class: 'btn btn--ghost btn--keep', href: 'profilo.html' }, 'Profilo'),
+        h('button', {
+          class: 'btn btn--accent', type: 'button',
+          onclick: () => { localStorage.removeItem('ff_token'); window.location.href = 'login.html'; }
+        }, 'Esci')
+      );
+    }
+
+    /* ══════════════════════════════════════════════
+       VISTA 1 — ELENCO RISTORANTI
+       ══════════════════════════════════════════════ */
+    let timerRicerca = null;   // per ritardare la ricerca mentre l'utente scrive (debounce)
+    let ultimaRichiesta = 0;   // numero progressivo: scarta le risposte arrivate in ritardo
+
+    /**
+     * GET /api/restaurants?nome=&luogo=&piatto=  (API pubblica)
+     * Legge i tre filtri, chiede l'elenco al backend e lo disegna.
+     */
+    async function caricaElenco() {
+      const miaRichiesta = ++ultimaRichiesta;
+      const q = new URLSearchParams();
+      ['nome', 'luogo', 'piatto'].forEach((k) => {
+        const v = document.getElementById('f-' + k).value.trim();
+        if (v) q.set(k, v);
+      });
+
+      try {
+        const lista = await apiGet('/restaurants' + (q.toString() ? '?' + q : ''));
+        if (miaRichiesta !== ultimaRichiesta) return;     // c'è già una ricerca più recente
+        nascondiStato();
+        disegnaElenco(lista);
+      } catch (e) {
+        if (miaRichiesta !== ultimaRichiesta) return;
+        mostraStato('Impossibile caricare i ristoranti: ' + e.message, true);
+      }
+    }
+
+    /** Disegna le card dei ristoranti; ognuna porta alla vetrina (?id=...). */
+    function disegnaElenco(lista) {
+      const grid = document.getElementById('rist-grid');
+      const conta = document.getElementById('rist-count');
+      grid.replaceChildren();
+
+      if (!lista.length) {
+        conta.textContent = '';
+        mostraStato('Nessun ristorante trovato. Prova a cambiare i filtri.');
+        return;
+      }
+      nascondiStato();
+      conta.textContent = lista.length === 1 ? '1 ristorante trovato' : `${lista.length} ristoranti trovati`;
+
+      lista.forEach((r) => {
+        grid.append(
+          h('a', { class: 'rist-card', href: 'ristorante.html?id=' + encodeURIComponent(r._id) },
+            h('div', { class: 'rist-card__icon', 'aria-hidden': 'true' }, '🍽️'),
+            h('h2', { class: 'rist-card__name', text: r.nome }),
+            h('p', { class: 'rist-card__meta', text: '📍 ' + (r.indirizzo || 'Indirizzo non disponibile') }),
+            r.telefono ? h('p', { class: 'rist-card__meta', text: '📞 ' + r.telefono }) : null,
+            h('span', { class: 'rist-card__cta' }, 'Vedi il menu →')
+          )
+        );
+      });
+    }
+
+    function mostraElenco() {
+      document.title = 'FastFood — Ristoranti';
+      mostraVista('elenco');
+      mostraStato('Caricamento…');
+      // Ricerca "live": parte 350 ms dopo l'ultimo tasto premuto
+      document.getElementById('form-filtri').addEventListener('input', () => {
+        clearTimeout(timerRicerca);
+        timerRicerca = setTimeout(caricaElenco, 350);
+      });
+      document.getElementById('form-filtri').addEventListener('submit', (e) => {
+        e.preventDefault();
+        clearTimeout(timerRicerca);
+        caricaElenco();
+      });
+      caricaElenco();
+    }
+
+    /* ══════════════════════════════════════════════
+       VISTA 2 — VETRINA DI UN RISTORANTE
+       ══════════════════════════════════════════════ */
+    let menu = [];                 // tutti i piatti del ristorante
+    let categoriaAttiva = null;    // tipologia selezionata (null = tutte)
+
+    /**
+     * GET /api/restaurants/:id  (API pubblica)
+     * Restituisce il ristorante con il suo menu: { ...ristorante, menu: [piatti] }.
+     * @param {string}  id   _id del ristorante
+     * @param {boolean} mio  true se è la vetrina del ristoratore loggato
+     */
+    async function caricaVetrina(id, mio) {
+      if (!/^[a-f0-9]{24}$/i.test(id)) {                 // un ObjectId di MongoDB ha 24 cifre esadecimali
+        mostraStato('Ristorante non valido.', true);
+        return;
+      }
+      try {
+        const r = await apiGet('/restaurants/' + id);
+        menu = r.menu || [];
+        document.title = `${r.nome} — FastFood`;
+        disegnaIntestazione(r, mio);
+        disegnaCategorie();
+        disegnaPiatti();          // gestisce da sé anche i messaggi "menu vuoto" / "nessun risultato"
+        mostraVista('vetrina');
+      } catch (e) {
+        mostraStato(e.status === 404 ? 'Ristorante non trovato.' : 'Impossibile caricare il ristorante: ' + e.message, true);
+      }
+    }
+
+    /** Intestazione: nome, indirizzo, telefono e link alla mappa di OpenStreetMap. */
+    function disegnaIntestazione(r, mio) {
+      document.getElementById('vetrina-nome').textContent = r.nome;
+      document.getElementById('vetrina-badge').hidden = !mio;
+      document.getElementById('vetrina-back').hidden = mio;   // il ristoratore non torna all'elenco
+
+      const info = document.getElementById('vetrina-info');
+      info.replaceChildren();
+      if (r.indirizzo) info.append(h('li', { text: '📍 ' + r.indirizzo }));
+      if (r.telefono)  info.append(h('li', { text: '📞 ' + r.telefono }));
+
+      // Link alla mappa: coordinate calcolate dal backend, altrimenti ricerca per indirizzo
+      const lat = r.coordinate && Number(r.coordinate.lat);
+      const lng = r.coordinate && Number(r.coordinate.lng);
+      const urlMappa = Number.isFinite(lat) && Number.isFinite(lng)
+        ? `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=17/${lat}/${lng}`
+        : 'https://www.openstreetmap.org/search?query=' + encodeURIComponent(r.indirizzo || r.nome);
+      info.append(h('li', {}, h('a', { href: urlMappa, target: '_blank', rel: 'noopener noreferrer' }, 'Apri su OpenStreetMap ↗')));
+
+      // Avviso se il menu è vuoto
+      const avviso = document.getElementById('vetrina-notice');
+      if (!menu.length && mio) {
+        avviso.textContent = 'Il tuo menu è ancora vuoto. Aggiungi i piatti dal catalogo (POST /api/dishes da Swagger): ' +
+                             'la pagina di gestione del menu sarà il prossimo passo.';
+        avviso.hidden = false;
+      } else {
+        avviso.hidden = true;
+      }
+      document.getElementById('vetrina-toolbar').hidden = !menu.length;
+    }
+
+    /** Pulsanti "Tutti / Burger / Dessert…" costruiti dalle tipologie presenti nel menu. */
+    function disegnaCategorie() {
+      const box = document.getElementById('vetrina-chips');
+      box.replaceChildren();
+      categoriaAttiva = null;
+
+      // conta quanti piatti ha ogni tipologia
+      const conteggi = {};
+      menu.forEach((p) => { conteggi[p.tipologia] = (conteggi[p.tipologia] || 0) + 1; });
+
+      const voci = [[null, `Tutti (${menu.length})`],
+                    ...Object.keys(conteggi).sort().map((t) => [t, `${t} (${conteggi[t]})`])];
+      voci.forEach(([valore, etichetta]) => {
+        box.append(h('button', {
+          class: 'chip', type: 'button', 'aria-pressed': String(valore === categoriaAttiva),
+          onclick: () => { categoriaAttiva = valore; aggiornaChips(); disegnaPiatti(); }
+        }, etichetta));
+      });
+      box.dataset.valori = JSON.stringify(voci.map((v) => v[0]));
+    }
+
+    /** Evidenzia il pulsante della tipologia scelta. */
+    function aggiornaChips() {
+      const valori = JSON.parse(document.getElementById('vetrina-chips').dataset.valori);
+      document.querySelectorAll('#vetrina-chips .chip').forEach((b, i) => {
+        b.setAttribute('aria-pressed', String(valori[i] === categoriaAttiva));
+      });
+    }
+
+    /** Disegna le card dei piatti applicando filtro per tipologia e ricerca per nome/ingrediente. */
+    function disegnaPiatti() {
+      const testo = document.getElementById('f-menu').value.trim().toLowerCase();
+      const grid = document.getElementById('dish-grid');
+      const conta = document.getElementById('menu-count');
+      grid.replaceChildren();
+
+      const visibili = menu.filter((p) =>
+        (!categoriaAttiva || p.tipologia === categoriaAttiva) &&
+        (!testo || p.nome.toLowerCase().includes(testo) ||
+          (p.ingredienti || []).some((i) => i.toLowerCase().includes(testo)))
+      );
+
+      document.getElementById('nota-allergeni').hidden = !menu.length;
+      if (!menu.length) { conta.textContent = ''; mostraStato('Questo ristorante non ha ancora piatti nel menu.'); return; }
+      if (!visibili.length) { conta.textContent = ''; mostraStato('Nessun piatto corrisponde alla ricerca.'); return; }
+
+      nascondiStato();
+      conta.textContent = visibili.length === 1 ? '1 piatto' : `${visibili.length} piatti`;
+      visibili.forEach((p) => grid.append(cardPiatto(p)));
+    }
+
+    /** Card di un singolo piatto: foto, nome, tipologia, ingredienti, allergeni, prezzo. */
+    function cardPiatto(p) {
+      const ingr = p.ingredienti || [];
+      // Il riquadro mostra un'icona segnaposto; la foto (se esiste) ci si sovrappone
+      // quando è caricata. Se l'URL non funziona la foto viene tolta e resta l'icona.
+      const foto = h('div', { class: 'dish-card__img', 'aria-hidden': 'true' }, h('span', {}, '🍽️'));
+      if (p.immagine) {
+        const img = h('img', { src: p.immagine, alt: '', loading: 'lazy' });
+        img.addEventListener('error', () => img.remove());
+        foto.append(img);
+      }
+
+      return h('article', { class: 'dish-card' },
+        foto,
+        h('div', { class: 'dish-card__body' },
+          h('p', { class: 'dish-card__type', text: p.tipologia }),
+          h('h3', { class: 'dish-card__name', text: p.nome }),
+          ingr.length
+            ? h('p', { class: 'dish-card__text', text: ingr.slice(0, 4).join(', ') + (ingr.length > 4 ? '…' : '') })
+            : null,
+          ingr.length > 4
+            ? h('details', {}, h('summary', {}, `Tutti gli ingredienti (${ingr.length})`),
+                h('ul', {}, ingr.map((i) => h('li', { text: i }))))
+            : null,
+          (p.allergeni || []).length
+            ? h('div', { class: 'allergeni', 'aria-label': 'Allergeni' },
+                p.allergeni.map((a) => h('span', { class: 'allergene', text: a.replace(/_/g, ' ') })))
+            : null,
+          h('div', { class: 'dish-card__footer' },
+            h('span', { class: 'dish-card__price', text: p.prezzo != null ? EURO.format(p.prezzo) : '—' }))
+        )
+      );
+    }
+
+    /* ══════════════════════════════════════════════
+       AVVIO — sceglie la vista in base all'indirizzo
+         ristorante.html          -> elenco dei ristoranti
+         ristorante.html?id=...   -> vetrina di quel ristorante
+         ristorante.html?me=1     -> vetrina del ristoratore loggato
+       ══════════════════════════════════════════════ */
+    async function avvio() {
+      const sessione = leggiSessione();
+      disegnaNavbar(sessione);
+      document.getElementById('f-menu').addEventListener('input', disegnaPiatti);
+
+      const params = new URLSearchParams(window.location.search);
+
+      // Vetrina del proprio ristorante (solo ristoratore)
+      if (params.has('me')) {
+        if (!sessione) { window.location.replace('login.html'); return; }
+        if (sessione.ruolo !== 'ristoratore') { window.location.replace('ristorante.html'); return; }
+        try {
+          // GET /api/restaurants/me (protetta): restituisce il ristorante di questo utente
+          const mio = await apiGet('/restaurants/me', sessione.token);
+          await caricaVetrina(mio._id, true);
+        } catch (e) {
+          if (e.status === 401) { localStorage.removeItem('ff_token'); window.location.replace('login.html'); return; }
+          mostraStato('Impossibile caricare il tuo ristorante: ' + e.message, true);
+        }
+        return;
+      }
+
+      // Vetrina pubblica di un ristorante
+      if (params.get('id')) { await caricaVetrina(params.get('id'), false); return; }
+
+      // Altrimenti: elenco
+      mostraElenco();
+    }
+
+    avvio();
+  </script>
+
+</body>
+</html>

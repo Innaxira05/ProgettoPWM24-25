@@ -1,0 +1,292 @@
+/* =============================================
+   ristorante.css — Stili della pagina ristorante.html
+   (elenco dei ristoranti + vetrina del singolo ristorante).
+   Usa le variabili e le classi base di style.css.
+   ============================================= */
+
+/* L'attributo "hidden" deve vincere sempre (serve per cambiare vista da JS) */
+[hidden] { display: none !important; }
+
+/* Bottone della navbar che resta visibile anche su mobile
+   (in style.css i .btn--ghost della navbar spariscono sotto i 768 px) */
+.btn--keep { display: inline-flex !important; }
+
+/* ── Layout principale ─────────────────────── */
+.rist-main {
+  padding-top: calc(68px + 2.5rem);   /* altezza navbar + spazio */
+  padding-bottom: 5rem;
+  min-height: 100svh;
+}
+
+.rist-head { margin-bottom: 1.5rem; }
+.rist-head p { color: var(--clr-muted); max-width: 56ch; margin-top: 0.75rem; }
+
+/* ── Filtri di ricerca dell'elenco ─────────── */
+.rist-filters {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.75rem;
+  margin: 1.5rem 0 1rem;
+}
+
+.rist-filters label,
+.vetrina-search label {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--clr-muted);
+  margin-bottom: 0.3rem;
+}
+
+.rist-filters input,
+.vetrina-search input {
+  width: 100%;
+  background: var(--clr-surface);
+  border: 1px solid var(--clr-border);
+  border-radius: var(--radius-sm);
+  padding: 0.7rem 0.9rem;
+  color: var(--clr-text);
+  font-family: var(--font-body);
+  font-size: 0.95rem;
+  outline: none;
+  transition: border-color var(--transition), box-shadow var(--transition);
+}
+
+.rist-filters input:focus,
+.vetrina-search input:focus {
+  border-color: var(--clr-accent);
+  box-shadow: 0 0 0 3px rgba(46, 124, 246, 0.12);
+}
+
+.rist-count {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.06em;
+  color: var(--clr-muted);
+  margin-bottom: 1rem;
+}
+
+/* ── Elenco: card dei ristoranti ───────────── */
+.rist-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 1rem;
+}
+
+.rist-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  background: var(--clr-surface);
+  border: 1px solid var(--clr-border);
+  border-radius: var(--radius-md);
+  padding: 1.25rem;
+  transition: transform var(--transition), box-shadow var(--transition), border-color var(--transition);
+}
+
+.rist-card:hover,
+.rist-card:focus-visible {
+  transform: translateY(-4px);
+  box-shadow: var(--shadow-md);
+  border-color: var(--clr-accent);
+  outline: none;
+}
+
+.rist-card__icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: var(--clr-accent-light);
+  display: grid;
+  place-items: center;
+  font-size: 1.5rem;
+  margin-bottom: 0.25rem;
+}
+
+.rist-card__name {
+  font-family: var(--font-display);
+  font-size: 1.6rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  line-height: 1.05;
+}
+
+.rist-card__meta { font-size: 0.88rem; color: var(--clr-muted); }
+
+.rist-card__cta {
+  margin-top: auto;
+  padding-top: 0.75rem;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--clr-accent);
+}
+
+/* ── Vetrina: intestazione del ristorante ──── */
+.vetrina-back {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--clr-muted);
+  margin-bottom: 1rem;
+  transition: color var(--transition);
+}
+.vetrina-back:hover { color: var(--clr-accent); }
+
+.vetrina-hero {
+  background: linear-gradient(135deg, var(--clr-surface) 0%, var(--clr-surface-2) 100%);
+  border: 1px solid var(--clr-border);
+  border-radius: var(--radius-md);
+  padding: clamp(1.25rem, 4vw, 2.25rem);
+  margin-bottom: 1.75rem;
+}
+
+.vetrina-hero__name {
+  font-family: var(--font-display);
+  font-size: clamp(2.2rem, 6vw, 4rem);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  line-height: 0.95;
+  margin: 0.6rem 0 1rem;
+}
+
+.vetrina-hero__info {
+  list-style: none;
+  display: grid;
+  gap: 0.35rem;
+  color: var(--clr-muted);
+  font-size: 0.95rem;
+}
+.vetrina-hero__info a { color: var(--clr-accent); }
+.vetrina-hero__info a:hover { text-decoration: underline; }
+
+.vetrina-badge {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  padding: 0.2rem 0.75rem;
+  border-radius: var(--radius-pill);
+  color: #16a34a;
+  border: 1px solid #86efac;
+  background: #f0fdf4;
+}
+
+.vetrina-notice {
+  border: 1px dashed var(--clr-accent);
+  background: var(--clr-accent-light);
+  border-radius: var(--radius-md);
+  padding: 1rem 1.25rem;
+  margin-bottom: 1.5rem;
+  font-size: 0.9rem;
+}
+
+/* ── Vetrina: filtri del menu ──────────────── */
+.vetrina-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: flex-end;
+  justify-content: space-between;
+  margin-bottom: 1.5rem;
+}
+
+.vetrina-search { flex: 0 1 280px; min-width: 200px; }
+
+.chips { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+
+.chip {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 0.4rem 0.9rem;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--clr-border);
+  background: var(--clr-surface);
+  color: var(--clr-muted);
+  cursor: pointer;
+  transition: background var(--transition), color var(--transition), border-color var(--transition);
+}
+.chip:hover { border-color: var(--clr-accent); color: var(--clr-accent); }
+.chip[aria-pressed="true"] {
+  background: var(--clr-accent);
+  border-color: var(--clr-accent);
+  color: #fff;
+}
+
+/* ── Vetrina: piatti (riusa .dish-card di style.css) ── */
+.dish-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 1rem;
+}
+
+.dish-grid .dish-card { cursor: default; }
+.dish-grid .dish-card:hover { transform: none; }
+
+/* La foto si sovrappone all'icona segnaposto una volta caricata */
+.dish-card__img { position: relative; overflow: hidden; }
+.dish-card__img img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.dish-card__text {
+  font-size: 0.8rem;
+  color: var(--clr-muted);
+  font-weight: 300;
+}
+
+.dish-card details { margin-top: 0.6rem; }
+.dish-card summary {
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--clr-accent);
+}
+.dish-card details ul {
+  margin: 0.4rem 0 0 1.1rem;
+  font-size: 0.8rem;
+  color: var(--clr-muted);
+}
+
+.allergeni { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.6rem; }
+.allergene {
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 0.15rem 0.5rem;
+  border-radius: var(--radius-pill);
+  background: #fff7ed;
+  border: 1px solid #fed7aa;
+  color: #c2410c;
+}
+
+.nota-allergeni {
+  margin-top: 1.5rem;
+  font-size: 0.78rem;
+  color: var(--clr-muted);
+}
+
+/* ── Messaggi di stato (caricamento, vuoto, errore) ── */
+.stato { text-align: center; padding: 3rem 1rem; color: var(--clr-muted); }
+.stato--errore { color: var(--clr-accent-2); }
+
+/* ── Responsive ────────────────────────────── */
+@media (max-width: 768px) {
+  .rist-filters { grid-template-columns: 1fr; }
+  .vetrina-search { flex-basis: 100%; }
+}
