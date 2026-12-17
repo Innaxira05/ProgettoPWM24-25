@@ -71,6 +71,17 @@
 
         <div class="vetrina-notice" id="vetrina-notice" hidden></div>
 
+        <!-- FUNZIONE 1 — gestione del menu (visibile solo al ristoratore, nella sua vetrina) -->
+        <section class="gestione" id="gestione-menu" hidden aria-label="Gestione del menu">
+          <button class="btn btn--accent btn--keep" type="button" id="btn-apri-catalogo">➕ Aggiungi piatto dal catalogo</button>
+          <div class="gestione__pannello" id="pannello-catalogo" hidden>
+            <label for="f-catalogo">Cerca nel catalogo</label>
+            <input type="search" id="f-catalogo" placeholder="es. chicken" autocomplete="off" />
+            <p class="gestione__msg" id="catalogo-msg" role="status"></p>
+            <ul class="catalogo-lista" id="catalogo-lista"></ul>
+          </div>
+        </section>
+
         <div class="vetrina-toolbar" id="vetrina-toolbar">
           <div class="chips" id="vetrina-chips" role="group" aria-label="Filtra per tipologia"></div>
           <div class="vetrina-search">
@@ -85,6 +96,27 @@
           Gli allergeni sono indicativi: sono ricavati automaticamente dagli ingredienti.
           In caso di allergie chiedi sempre conferma al ristorante.
         </p>
+        <!-- Riepilogo dell'ordine (visibile solo al cliente, quando il carrello non è vuoto) -->
+        <aside class="carrello" id="carrello" hidden aria-label="Il tuo ordine">
+          <h2>🛒 Il tuo ordine</h2>
+          <ul class="carrello__righe" id="carrello-righe"></ul>
+          <p class="carrello__tot"><span>Totale piatti</span><strong id="carrello-totale">—</strong></p>
+
+          <!-- FUNZIONE 2 — scelta ritiro/domicilio e conferma ordine -->
+          <fieldset class="checkout" id="checkout">
+            <legend>Come vuoi riceverlo?</legend>
+            <label><input type="radio" name="modalita" value="ritiro" checked /> Ritiro in sede</label>
+            <label><input type="radio" name="modalita" value="domicilio" /> Consegna a domicilio</label>
+            <div id="box-indirizzo" hidden>
+              <label for="indirizzo-consegna">Indirizzo di consegna</label>
+              <input type="text" id="indirizzo-consegna" placeholder="es. Via Roma 1, Milano" autocomplete="street-address" />
+              <button class="btn btn--ghost btn--keep" type="button" id="btn-stima">Calcola costo consegna</button>
+              <p class="ordine-msg" id="stima-esito" role="status"></p>
+            </div>
+          </fieldset>
+          <p class="ordine-msg" id="ordine-msg" role="alert" hidden></p>
+          <button class="btn btn--accent" type="button" id="btn-conferma">Conferma ordine</button>
+        </aside>
       </section>
 
       <!-- Messaggi: caricamento / errore -->
@@ -311,11 +343,15 @@
       try {
         const r = await apiGet('/restaurants/' + id);
         menu = r.menu || [];
+        ristoranteCorrente = { id: r._id, nome: r.nome };
+        vetrinaMia = !!mio;
+        document.getElementById('gestione-menu').hidden = !mio;   // gestione menu solo per il ristoratore
         document.title = `${r.nome} — FastFood`;
         disegnaIntestazione(r, mio);
         disegnaCategorie();
         disegnaPiatti();          // gestisce da sé anche i messaggi "menu vuoto" / "nessun risultato"
         mostraVista('vetrina');
+        disegnaCarrello();
       } catch (e) {
         mostraStato(e.status === 404 ? 'Ristorante non trovato.' : 'Impossibile caricare il ristorante: ' + e.message, true);
       }
@@ -343,8 +379,7 @@
       // Avviso se il menu è vuoto
       const avviso = document.getElementById('vetrina-notice');
       if (!menu.length && mio) {
-        avviso.textContent = 'Il tuo menu è ancora vuoto. Aggiungi i piatti dal catalogo (POST /api/dishes da Swagger): ' +
-                             'la pagina di gestione del menu sarà il prossimo passo.';
+        avviso.textContent = 'Il tuo menu è ancora vuoto: usa "Aggiungi piatto dal catalogo" per sceglierne i primi.';
         avviso.hidden = false;
       } else {
         avviso.hidden = true;
@@ -432,9 +467,323 @@
                 p.allergeni.map((a) => h('span', { class: 'allergene', text: a.replace(/_/g, ' ') })))
             : null,
           h('div', { class: 'dish-card__footer' },
-            h('span', { class: 'dish-card__price', text: p.prezzo != null ? EURO.format(p.prezzo) : '—' }))
+            h('span', { class: 'dish-card__price', text: p.prezzo != null ? EURO.format(p.prezzo) : '—' }),
+          // pulsanti − / + solo per il cliente loggato
+          puoOrdinare
+            ? h('span', { class: 'qta' },
+                h('button', { type: 'button', 'aria-label': 'Togli ' + p.nome, onclick: () => rimuoviDalCarrello(p._id) }, '−'),
+                h('span', { 'data-qta': p._id, text: String(quantitaInCarrello(p._id)) }),
+                h('button', { type: 'button', 'aria-label': 'Aggiungi ' + p.nome, onclick: () => aggiungiAlCarrello(p) }, '+'))
+            : null,
+          // pulsante "Togli dal menu" solo nella vetrina del ristoratore
+          vetrinaMia
+            ? h('button', { class: 'btn-togli', type: 'button', onclick: () => togliPiattoDalMenu(p) }, 'Togli dal menu')
+            : null)
         )
       );
+    }
+
+    /* ══════════════════════════════════════════════
+       FUNZIONE 1 — GESTIONE MENU (solo ristoratore, vetrina ?me=1)
+       "Aggiungi piatto" dal catalogo comune e "Togli dal menu".
+       ══════════════════════════════════════════════ */
+    let sessioneAttiva = null;   // { token, username, ruolo } di chi è loggato (impostata in avvio)
+    let vetrinaMia = false;      // true se stiamo guardando la vetrina del ristoratore loggato
+    let timerCatalogo = null;    // debounce della ricerca nel catalogo
+
+    /**
+     * Chiamata alle API con metodo e corpo JSON (POST, DELETE...), con token JWT.
+     * Se il server risponde con un errore lancia un Error con .status e il messaggio del server.
+     */
+    async function apiInvia(metodo, percorso, token, corpo) {
+      const opzioni = { method: metodo, headers: { Authorization: `Bearer ${token}` } };
+      if (corpo) {
+        opzioni.headers['Content-Type'] = 'application/json';
+        opzioni.body = JSON.stringify(corpo);
+      }
+      const res = await fetch(API + percorso, opzioni);
+      let dati = null;
+      try { dati = await res.json(); } catch { /* risposta senza JSON */ }
+      if (!res.ok) {
+        const err = new Error((dati && dati.message) || `Errore ${res.status}`);
+        err.status = res.status;
+        throw err;
+      }
+      return dati;
+    }
+
+    /** Messaggio sotto la ricerca del catalogo (successo o errore). */
+    function messaggioCatalogo(testo, errore = false) {
+      const el = document.getElementById('catalogo-msg');
+      el.textContent = testo;
+      el.className = 'gestione__msg' + (errore ? ' gestione__msg--errore' : '');
+    }
+
+    /**
+     * GET /api/dishes/catalog?nome=&limit=12  (API pubblica)
+     * Cerca nel catalogo comune (i 302 piatti del JSON) e ne mostra i primi 12.
+     */
+    async function cercaCatalogo() {
+      const nome = document.getElementById('f-catalogo').value.trim();
+      const q = new URLSearchParams({ limit: '12' });
+      if (nome) q.set('nome', nome);
+      try {
+        const r = await apiGet('/dishes/catalog?' + q);
+        disegnaCatalogo(r.dati || [], r.totale || 0);
+      } catch (e) {
+        messaggioCatalogo('Impossibile leggere il catalogo: ' + e.message, true);
+      }
+    }
+
+    /** Elenco risultati del catalogo: per ogni piatto un campo prezzo e il pulsante "Aggiungi". */
+    function disegnaCatalogo(piatti, totale) {
+      const lista = document.getElementById('catalogo-lista');
+      lista.replaceChildren();
+      messaggioCatalogo(piatti.length
+        ? `${totale} piatti nel catalogo${totale > piatti.length ? ` (mostro i primi ${piatti.length}: affina la ricerca)` : ''}`
+        : 'Nessun piatto trovato nel catalogo.');
+
+      piatti.forEach((p) => {
+        const prezzo = h('input', { type: 'number', min: '0', step: '0.10', placeholder: 'Prezzo €', 'aria-label': 'Prezzo di ' + p.nome });
+        const bottone = h('button', { class: 'btn btn--accent btn--keep', type: 'button' }, 'Aggiungi');
+        bottone.addEventListener('click', () => aggiungiPiattoAlMenu(p, prezzo.value, bottone));
+        lista.append(h('li', { class: 'catalogo__riga' },
+          h('div', {}, h('strong', { text: p.nome }), h('span', { class: 'catalogo__tipo', text: p.tipologia })),
+          prezzo, bottone));
+      });
+    }
+
+    /**
+     * POST /api/dishes (protetta, ristoratore) — body { catalogId, prezzo }
+     * Copia il piatto del catalogo nel menu di questo ristorante con il prezzo scelto,
+     * poi ricarica la vetrina per mostrarlo.
+     */
+    async function aggiungiPiattoAlMenu(piatto, prezzoTesto, bottone) {
+      const prezzo = Number(String(prezzoTesto).replace(',', '.'));
+      if (prezzoTesto === '' || !Number.isFinite(prezzo) || prezzo < 0) {
+        messaggioCatalogo('Inserisci un prezzo valido per "' + piatto.nome + '".', true);
+        return;
+      }
+      bottone.disabled = true;
+      try {
+        await apiInvia('POST', '/dishes', sessioneAttiva.token, { catalogId: piatto._id, prezzo });
+        messaggioCatalogo('"' + piatto.nome + '" aggiunto al menu.');
+        await caricaVetrina(ristoranteCorrente.id, true);   // ricarica il menu
+      } catch (e) {
+        if (e.status === 401) { localStorage.removeItem('ff_token'); window.location.replace('login.html'); return; }
+        messaggioCatalogo(e.status === 409 ? '"' + piatto.nome + '" è già nel tuo menu.' : e.message, true);
+      } finally {
+        bottone.disabled = false;
+      }
+    }
+
+    /**
+     * DELETE /api/dishes/:id (protetta, ristoratore)
+     * Toglie un piatto dal proprio menu. Gli ordini passati restano corretti
+     * perché conservano una copia di nome e prezzo.
+     */
+    async function togliPiattoDalMenu(piatto) {
+      if (!confirm('Togliere "' + piatto.nome + '" dal menu?')) return;
+      try {
+        await apiInvia('DELETE', '/dishes/' + piatto._id, sessioneAttiva.token);
+        await caricaVetrina(ristoranteCorrente.id, true);
+      } catch (e) {
+        if (e.status === 401) { localStorage.removeItem('ff_token'); window.location.replace('login.html'); return; }
+        alert(e.message);
+      }
+    }
+
+    /* ══════════════════════════════════════════════
+       FUNZIONE 2 — CONFERMA ORDINE (solo cliente)
+       Sceglie ritiro/domicilio, calcola la consegna e invia l'ordine.
+       ══════════════════════════════════════════════ */
+
+    /** Messaggio sopra il pulsante "Conferma ordine". */
+    function messaggioOrdine(testo, errore = true) {
+      const el = document.getElementById('ordine-msg');
+      el.textContent = testo;
+      el.className = 'ordine-msg' + (errore ? ' ordine-msg--errore' : '');
+      el.hidden = !testo;
+    }
+
+    /** Modalità scelta dal cliente: 'ritiro' oppure 'domicilio'. */
+    function modalitaScelta() {
+      return document.querySelector('input[name="modalita"]:checked').value;
+    }
+
+    /**
+     * GET /api/orders/stima-consegna?ristorante=&indirizzo=  (protetta, cliente)
+     * Il server calcola distanza (OpenStreetMap) e costo di consegna: li mostriamo
+     * al cliente PRIMA di confermare.
+     */
+    async function stimaConsegna() {
+      const indirizzo = document.getElementById('indirizzo-consegna').value.trim();
+      const esito = document.getElementById('stima-esito');
+      if (!indirizzo) { esito.textContent = 'Scrivi prima l\u2019indirizzo di consegna.'; return; }
+      esito.textContent = 'Calcolo in corso…';
+      try {
+        const q = new URLSearchParams({ ristorante: ristoranteCorrente.id, indirizzo });
+        const r = await apiInvia('GET', '/orders/stima-consegna?' + q, sessioneAttiva.token);
+        esito.textContent = `Distanza ${String(r.distanzaKm).replace('.', ',')} km · consegna ${EURO.format(r.costoConsegna)}`;
+      } catch (e) {
+        esito.textContent = 'Impossibile calcolare: ' + e.message;
+      }
+    }
+
+    /**
+     * POST /api/orders (protetta, cliente)
+     * body: { ristorante, piatti: [{ piatto, quantita }], modalita, indirizzoConsegna }
+     * Mandiamo solo id e quantità: i prezzi li rilegge il server dal database
+     * (quelli salvati nel browser si potrebbero modificare). Se va a buon fine
+     * svuota il carrello e porta il cliente alla pagina Ordini.
+     */
+    async function confermaOrdine() {
+      const c = leggiCarrello();
+      if (c.ristoranteId !== ristoranteCorrente.id || !c.righe.length) { messaggioOrdine('Il carrello è vuoto.'); return; }
+      const modalita = modalitaScelta();
+      const indirizzo = document.getElementById('indirizzo-consegna').value.trim();
+      if (modalita === 'domicilio' && !indirizzo) { messaggioOrdine('Scrivi l\u2019indirizzo di consegna.'); return; }
+
+      const bottone = document.getElementById('btn-conferma');
+      bottone.disabled = true;
+      messaggioOrdine('Invio dell\u2019ordine…', false);
+      try {
+        await apiInvia('POST', '/orders', sessioneAttiva.token, {
+          ristorante: c.ristoranteId,
+          piatti: c.righe.map((r) => ({ piatto: r.piattoId, quantita: r.quantita })),
+          modalita,
+          indirizzoConsegna: modalita === 'domicilio' ? indirizzo : undefined
+        });
+        salvaCarrello({ ristoranteId: null, ristoranteNome: '', righe: [] });   // ordine inviato: carrello vuoto
+        window.location.href = 'ordini.html';
+      } catch (e) {
+        if (e.status === 401) { localStorage.removeItem('ff_token'); window.location.replace('login.html'); return; }
+        messaggioOrdine(e.message);
+        bottone.disabled = false;
+      }
+    }
+
+    /** Collega pulsanti e campi di queste due funzioni (chiamata una volta da avvio). */
+    function attivaGestioni() {
+      // Funzione 1: apri/chiudi il pannello e ricerca "live" nel catalogo
+      document.getElementById('btn-apri-catalogo').addEventListener('click', () => {
+        const pannello = document.getElementById('pannello-catalogo');
+        pannello.hidden = !pannello.hidden;
+        if (!pannello.hidden) cercaCatalogo();
+      });
+      document.getElementById('f-catalogo').addEventListener('input', () => {
+        clearTimeout(timerCatalogo);
+        timerCatalogo = setTimeout(cercaCatalogo, 350);
+      });
+      // Funzione 2: indirizzo visibile solo per il domicilio
+      document.querySelectorAll('input[name="modalita"]').forEach((r) => r.addEventListener('change', () => {
+        document.getElementById('box-indirizzo').hidden = modalitaScelta() !== 'domicilio';
+      }));
+      // quando il cliente cambia scelta o scrive, sparisce il vecchio messaggio d'errore
+      document.getElementById('indirizzo-consegna').addEventListener('input', () => messaggioOrdine(''));
+      document.querySelectorAll('input[name="modalita"]').forEach((r) => r.addEventListener('change', () => messaggioOrdine('')));
+      document.getElementById('btn-stima').addEventListener('click', stimaConsegna);
+      document.getElementById('btn-conferma').addEventListener('click', confermaOrdine);
+    }
+
+    /* ══════════════════════════════════════════════
+       CARRELLO — solo per il cliente loggato
+       Il carrello vive nel browser (localStorage "ff_carrello") e riguarda UN solo ristorante:
+       { ristoranteId, ristoranteNome, righe: [{ piattoId, nome, prezzo, quantita }] }
+       ══════════════════════════════════════════════ */
+    const CHIAVE_CARRELLO = 'ff_carrello';
+    let ristoranteCorrente = null;   // { id, nome } della vetrina aperta
+    let puoOrdinare = false;         // true solo se è loggato un cliente (non ristoratore, non anonimo)
+
+    /** Legge il carrello salvato (se manca o è rovinato restituisce un carrello vuoto). */
+    function leggiCarrello() {
+      try {
+        const c = JSON.parse(localStorage.getItem(CHIAVE_CARRELLO));
+        if (c && Array.isArray(c.righe)) return c;
+      } catch { /* JSON non valido: si riparte da vuoto */ }
+      return { ristoranteId: null, ristoranteNome: '', righe: [] };
+    }
+    function salvaCarrello(c) { localStorage.setItem(CHIAVE_CARRELLO, JSON.stringify(c)); }
+
+    /** Quantità di un piatto già presente nel carrello del ristorante aperto (0 se assente). */
+    function quantitaInCarrello(piattoId) {
+      const c = leggiCarrello();
+      if (!ristoranteCorrente || c.ristoranteId !== ristoranteCorrente.id) return 0;
+      const r = c.righe.find((x) => x.piattoId === piattoId);
+      return r ? r.quantita : 0;
+    }
+
+    /**
+     * FUNZIONE 1 — AGGIUNGI un piatto all'ordine.
+     * Se il piatto è già nel carrello aumenta la quantità di 1, altrimenti crea la riga.
+     * Un ordine può riguardare un solo ristorante: se nel carrello ci sono piatti di un altro
+     * ristorante chiede conferma e lo svuota prima di iniziare il nuovo ordine.
+     * @param {object} p piatto del menu (usa p._id, p.nome, p.prezzo)
+     */
+    function aggiungiAlCarrello(p) {
+      let c = leggiCarrello();
+      if (c.ristoranteId !== ristoranteCorrente.id) {
+        if (c.righe.length &&
+            !confirm(`Hai già un ordine da "${c.ristoranteNome}". Vuoi svuotarlo e ordinare da "${ristoranteCorrente.nome}"?`)) return;
+        c = { ristoranteId: ristoranteCorrente.id, ristoranteNome: ristoranteCorrente.nome, righe: [] };
+      }
+      const riga = c.righe.find((r) => r.piattoId === p._id);
+      if (riga) riga.quantita += 1;
+      else c.righe.push({ piattoId: p._id, nome: p.nome, prezzo: p.prezzo, quantita: 1 });
+      salvaCarrello(c);
+      disegnaCarrello();
+    }
+
+    /**
+     * FUNZIONE 2 — TOGLI un piatto dall'ordine.
+     * Diminuisce la quantità di 1; quando arriva a 0 la riga sparisce dal carrello.
+     * @param {string} piattoId _id del piatto da togliere
+     */
+    function rimuoviDalCarrello(piattoId) {
+      const c = leggiCarrello();
+      const riga = c.righe.find((r) => r.piattoId === piattoId);
+      if (!riga) return;
+      riga.quantita -= 1;
+      if (riga.quantita <= 0) c.righe = c.righe.filter((r) => r.piattoId !== piattoId);
+      salvaCarrello(c);
+      disegnaCarrello();
+    }
+
+    /**
+     * Ridisegna il riepilogo dell'ordine in fondo alla pagina e aggiorna le quantità
+     * mostrate sulle card dei piatti. Va richiamata dopo ogni modifica del carrello.
+     */
+    function disegnaCarrello() {
+      const box = document.getElementById('carrello');
+      if (!puoOrdinare || !ristoranteCorrente) { box.hidden = true; return; }
+
+      const c = leggiCarrello();
+      // se nel carrello ci sono piatti di un altro ristorante qui risulta vuoto
+      const righe = c.ristoranteId === ristoranteCorrente.id ? c.righe : [];
+
+      // quantità accanto ai pulsanti di ogni card
+      document.querySelectorAll('[data-qta]').forEach((el) => {
+        const r = righe.find((x) => x.piattoId === el.dataset.qta);
+        el.textContent = r ? r.quantita : 0;
+      });
+
+      box.hidden = righe.length === 0;
+      if (!righe.length) return;
+
+      const lista = document.getElementById('carrello-righe');
+      lista.replaceChildren();
+      let totale = 0;
+      righe.forEach((r) => {
+        totale += r.prezzo * r.quantita;
+        lista.append(h('li', { class: 'carrello__riga' },
+          h('span', { class: 'carrello__nome', text: r.nome }),
+          h('span', { class: 'qta' },
+            h('button', { type: 'button', 'aria-label': 'Togli ' + r.nome, onclick: () => rimuoviDalCarrello(r.piattoId) }, '−'),
+            h('span', { text: String(r.quantita) }),
+            h('button', { type: 'button', 'aria-label': 'Aggiungi ' + r.nome, onclick: () => aggiungiAlCarrello({ _id: r.piattoId, nome: r.nome, prezzo: r.prezzo }) }, '+')),
+          h('span', { class: 'carrello__sub', text: EURO.format(r.prezzo * r.quantita) })));
+      });
+      document.getElementById('carrello-totale').textContent = EURO.format(totale);
     }
 
     /* ══════════════════════════════════════════════
@@ -446,6 +795,9 @@
     async function avvio() {
       const sessione = leggiSessione();
       disegnaNavbar(sessione);
+      sessioneAttiva = sessione;
+      puoOrdinare = !!sessione && sessione.ruolo === 'cliente';
+      attivaGestioni();
       document.getElementById('f-menu').addEventListener('input', disegnaPiatti);
 
       const params = new URLSearchParams(window.location.search);
