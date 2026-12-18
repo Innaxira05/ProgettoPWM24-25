@@ -51,3 +51,14 @@
 
 /* Su schermi piccoli il logo è lungo: Accedi/Esci restano nel menu a tendina (hamburger) */
 @media (max-width: 480px) { .nav-actions { display: none; } }
+
+/* ── Schede In corso / Storico / Tutti ── */
+.ord-tabs { display: flex; gap: .5rem; flex-wrap: wrap; }
+.ord-tab {
+  font-family: 'Space Mono', monospace; font-size: .72rem; letter-spacing: .06em; text-transform: uppercase;
+  padding: .45rem 1rem; border-radius: 999px; border: 1px solid var(--clr-border, #dbe3ef);
+  background: #fff; color: var(--clr-muted); cursor: pointer;
+}
+.ord-tab:hover { border-color: var(--clr-accent); color: var(--clr-accent); }
+.ord-tab.is-active { background: var(--clr-accent, #2E7CF6); border-color: var(--clr-accent, #2E7CF6); color: #fff; }
+.ord-card__cliente { margin: .25rem 0 0; font-size: .92rem; font-weight: 600; }

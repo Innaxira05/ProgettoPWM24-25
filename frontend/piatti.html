@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FastFood_INNA — Cerca piatti</title>
+  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="ristorante.css" />   <!-- riuso le card dei piatti, gli allergeni e i messaggi -->
+  <link rel="stylesheet" href="piatti.css" />
+</head>
+<body>
+
+  <!-- NAVBAR condivisa: voci e pulsanti li disegna navbar.js -->
+  <header class="navbar" id="navbar" role="banner">
+    <a class="navbar__logo" href="index.html" aria-label="FastFood_INNA Home">
+      <div class="navbar__logo-icon" aria-hidden="true">🍔</div>
+      <span class="navbar__logo-wordmark">Fast<span>Food_INNA</span></span>
+    </a>
+  </header>
+
+  <main class="rist-main">
+    <div class="container">
+
+      <div class="rist-head">
+        <h1 class="section__title">Cerca <span>piatti</span></h1>
+        <p>Trova un piatto in tutti i ristoranti, oppure sfoglia il ricettario con ingredienti e preparazione. Pubblico: non serve il login.</p>
+      </div>
+
+      <!-- Dove cercare: i piatti in vendita (con prezzo e ristorante) oppure il ricettario (catalogo) -->
+      <div class="chips" id="modo" role="group" aria-label="Dove cercare">
+        <button type="button" class="chip" data-modo="menu"     aria-pressed="true">Piatti in vendita</button>
+        <button type="button" class="chip" data-modo="ricette"  aria-pressed="false">Ricettario</button>
+      </div>
+
+      <form class="cerca-filtri" id="form-filtri" role="search" aria-label="Ricerca piatti">
+        <div>
+          <label for="f-nome">Nome</label>
+          <input type="search" id="f-nome" placeholder="es. pizza" autocomplete="off" />
+        </div>
+        <div>
+          <label for="f-tipologia">Tipologia</label>
+          <input type="search" id="f-tipologia" list="elenco-tipologie" placeholder="es. dessert" autocomplete="off" />
+          <datalist id="elenco-tipologie">
+            <option value="Beef"></option><option value="Chicken"></option><option value="Dessert"></option>
+            <option value="Lamb"></option><option value="Pasta"></option><option value="Pork"></option>
+            <option value="Seafood"></option><option value="Side"></option><option value="Starter"></option>
+            <option value="Vegan"></option><option value="Vegetarian"></option><option value="Breakfast"></option>
+            <option value="Miscellaneous"></option>
+          </datalist>
+        </div>
+        <div>
+          <label for="f-ingrediente">Ingrediente</label>
+          <input type="search" id="f-ingrediente" placeholder="es. garlic" autocomplete="off" />
+        </div>
+        <!-- Il prezzo esiste solo per i piatti in vendita: nel ricettario questi campi si nascondono -->
+        <div class="solo-menu">
+          <label for="f-prezzo-min">Prezzo min (€)</label>
+          <input type="number" id="f-prezzo-min" min="0" step="0.5" placeholder="0" />
+        </div>
+        <div class="solo-menu">
+          <label for="f-prezzo-max">Prezzo max (€)</label>
+          <input type="number" id="f-prezzo-max" min="0" step="0.5" placeholder="20" />
+        </div>
+        <fieldset class="cerca-allergeni">
+          <legend>Senza allergeni</legend>
+          <label><input type="checkbox" name="allergene" value="glutine" /> glutine</label>
+          <label><input type="checkbox" name="allergene" value="latte" /> latte</label>
+          <label><input type="checkbox" name="allergene" value="uova" /> uova</label>
+          <label><input type="checkbox" name="allergene" value="pesce" /> pesce</label>
+          <label><input type="checkbox" name="allergene" value="arachidi" /> arachidi</label>
+        </fieldset>
+      </form>
+
+      <p class="rist-count" id="conta" aria-live="polite"></p>
+      <div class="dish-grid" id="risultati"></div>
+      <p class="stato" id="stato" role="status" hidden></p>
+      <div class="cerca-altri"><button type="button" class="btn btn--accent" id="btn-altri" hidden>Mostra altri piatti</button></div>
+
+    </div>
+  </main>
+
+  <footer class="footer" role="contentinfo">
+    <div class="container footer__inner">
+      <span class="footer__copy">© 2025 FastFood_INNA · Progetto PWM UniMI</span>
+      <ul class="footer__links" aria-label="Link footer">
+        <li><a href="/privacy">Privacy</a></li>
+        <li><a href="/termini">Termini</a></li>
+        <li><a href="/contatti">Contatti</a></li>
+      </ul>
+    </div>
+  </footer>
+
+  <script src="navbar.js"></script>
+  <script>
+    const API = '/api';
+    const PER_PAGINA = 12;                       // quanti piatti per volta
+    const EURO = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' });
+
+    let modo = 'menu';        // 'menu' = piatti in vendita | 'ricette' = ricettario (catalogo)
+    let pagina = 1;           // pagina dei risultati già caricata
+    let totale = 0;           // quanti piatti corrispondono in tutto
+    let mostrati = 0;         // quanti ne stiamo mostrando
+    let richiestaN = 0;       // scarta le risposte arrivate in ritardo
+    let timer = null;         // ritarda la ricerca mentre si scrive (debounce)
+
+    /**
+     * Crea un elemento DOM in modo sicuro: i testi passano da textContent,
+     * quindi i dati del database non possono iniettare HTML/JS nella pagina (XSS).
+     */
+    function h(tag, props = {}, ...children) {
+      const node = document.createElement(tag);
+      for (const [k, v] of Object.entries(props)) {
+        if (k === 'class')           node.className = v;
+        else if (k === 'text')       node.textContent = v;
+        else if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
+        else                         node.setAttribute(k, v);
+      }
+      children.flat().forEach((c) => { if (c != null) node.append(c); });
+      return node;
+    }
+
+    const elStato = document.getElementById('stato');
+    function mostraStato(testo, errore = false) {
+      elStato.textContent = testo;
+      elStato.className = 'stato' + (errore ? ' stato--errore' : '');
+      elStato.hidden = !testo;
+    }
+
+    /**
+     * Costruisce la query string dai campi del modulo.
+     * Parametri accettati dall'API: nome, tipologia, ingrediente, prezzoMin, prezzoMax,
+     * senzaAllergeni (lista separata da virgole), page, limit.
+     */
+    function costruisciQuery(pag) {
+      const q = new URLSearchParams({ page: String(pag), limit: String(PER_PAGINA) });
+      const campi = { nome: 'f-nome', tipologia: 'f-tipologia', ingrediente: 'f-ingrediente' };
+      if (modo === 'menu') { campi.prezzoMin = 'f-prezzo-min'; campi.prezzoMax = 'f-prezzo-max'; }
+      Object.entries(campi).forEach(([param, id]) => {
+        const v = document.getElementById(id).value.trim();
+        if (v) q.set(param, v);
+      });
+      const senza = [...document.querySelectorAll('input[name="allergene"]:checked')].map((c) => c.value);
+      if (senza.length) q.set('senzaAllergeni', senza.join(','));
+      return q;
+    }
+
+    /**
+     * GET /api/dishes?...          (pubblica) -> piatti in vendita nei menu di tutti i ristoranti
+     * GET /api/dishes/catalog?...  (pubblica) -> ricettario comune, senza prezzo
+     * Risposta: { totale, dati: [piatti] }. Con `aggiungi` = true accoda i risultati (pulsante "Mostra altri").
+     */
+    async function cerca(aggiungi = false) {
+      const mia = ++richiestaN;
+      pagina = aggiungi ? pagina + 1 : 1;
+      const percorso = (modo === 'menu' ? '/dishes?' : '/dishes/catalog?') + costruisciQuery(pagina);
+      try {
+        const res = await fetch(API + percorso);
+        const r = await res.json();
+        if (mia !== richiestaN) return;                       // c'è già una ricerca più recente
+        if (!res.ok) throw new Error(r.message || 'Errore ' + res.status);
+        disegna(r.dati || [], r.totale || 0, aggiungi);
+      } catch (e) {
+        if (mia !== richiestaN) return;
+        mostraStato('Impossibile eseguire la ricerca: ' + e.message, true);
+      }
+    }
+
+    /** Mostra i risultati (sostituisce l'elenco, oppure lo allunga se aggiungi = true). */
+    function disegna(piatti, tot, aggiungi) {
+      const griglia = document.getElementById('risultati');
+      if (!aggiungi) { griglia.replaceChildren(); mostrati = 0; }
+      totale = tot;
+      mostrati += piatti.length;
+      piatti.forEach((p) => griglia.append(cardPiatto(p)));
+
+      document.getElementById('conta').textContent =
+        totale ? `${totale} ${totale === 1 ? 'piatto trovato' : 'piatti trovati'}` : '';
+      mostraStato(totale ? '' : 'Nessun piatto corrisponde alla ricerca. Prova a cambiare i filtri.');
+      document.getElementById('btn-altri').hidden = mostrati >= totale;   // nascosto se non c'è altro
+    }
+
+    /**
+     * Card di un piatto.
+     *  - in vendita: prezzo + nome del ristorante (link alla sua vetrina, da cui si ordina)
+     *  - ricettario: preparazione (istruzioni) dentro un riquadro apribile
+     */
+    function cardPiatto(p) {
+      const ingr = p.ingredienti || [];
+      const foto = h('div', { class: 'dish-card__img', 'aria-hidden': 'true' }, h('span', {}, '🍽️'));
+      if (p.immagine) {
+        const img = h('img', { src: p.immagine, alt: '', loading: 'lazy' });
+        img.addEventListener('error', () => img.remove());      // se la foto non carica resta l'icona
+        foto.append(img);
+      }
+      const rist = p.ristorante && typeof p.ristorante === 'object' ? p.ristorante : null;
+
+      return h('article', { class: 'dish-card' },
+        foto,
+        h('div', { class: 'dish-card__body' },
+          h('p', { class: 'dish-card__type', text: p.tipologia + (p.area ? ' · ' + p.area : '') }),
+          h('h3', { class: 'dish-card__name', text: p.nome }),
+          ingr.length
+            ? h('details', {}, h('summary', {}, `Ingredienti (${ingr.length})`),
+                h('ul', {}, ingr.map((i) => h('li', { text: i }))))
+            : null,
+          modo === 'ricette' && p.istruzioni
+            ? h('details', {}, h('summary', {}, 'Preparazione'), h('p', { class: 'dish-card__text', text: p.istruzioni }))
+            : null,
+          (p.allergeni || []).length
+            ? h('div', { class: 'allergeni', 'aria-label': 'Allergeni' },
+                p.allergeni.map((a) => h('span', { class: 'allergene', text: a.replace(/_/g, ' ') })))
+            : null,
+          modo === 'menu'
+            ? h('div', { class: 'dish-card__footer' },
+                h('span', { class: 'dish-card__price', text: p.prezzo != null ? EURO.format(p.prezzo) : '—' }),
+                rist ? h('a', { class: 'piatto-rist', href: 'ristorante.html?id=' + encodeURIComponent(rist._id) }, rist.nome + ' →') : null)
+            : null));
+    }
+
+    /** Passa da "Piatti in vendita" a "Ricettario": nasconde i campi prezzo e rifà la ricerca. */
+    function cambiaModo(nuovo) {
+      modo = nuovo;
+      document.querySelectorAll('#modo .chip').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.modo === modo)));
+      document.querySelectorAll('.solo-menu').forEach((el) => { el.hidden = modo !== 'menu'; });
+      cerca();
+    }
+
+    /* Collegamenti: ricerca "live" 350 ms dopo l'ultimo tasto, cambio modalità, "Mostra altri" */
+    document.getElementById('form-filtri').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => cerca(), 350); });
+    document.getElementById('form-filtri').addEventListener('submit', (e) => { e.preventDefault(); clearTimeout(timer); cerca(); });
+    document.querySelectorAll('#modo .chip').forEach((b) => b.addEventListener('click', () => cambiaModo(b.dataset.modo)));
+    document.getElementById('btn-altri').addEventListener('click', () => cerca(true));
+
+    cerca();     // all'apertura mostra i primi piatti
+  </script>
+</body>
+</html>

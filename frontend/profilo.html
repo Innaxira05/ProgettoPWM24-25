@@ -14,21 +14,12 @@
 </head>
 <body>
 
-  <!-- NAVBAR Semplificata per schermate secondarie-->
+  <!-- NAVBAR condivisa: voci e pulsanti (Accedi / Esci...) li disegna navbar.js -->
   <header class="navbar" id="navbar" role="banner">
-    
-    <a class="navbar__logo" href="index.html" aria-label="FastFood Home">
+    <a class="navbar__logo" href="index.html" aria-label="FastFood_INNA Home">
       <div class="navbar__logo-icon" aria-hidden="true">🍔</div>
       <span class="navbar__logo-wordmark">Fast<span>Food_INNA</span></span>
     </a>
-
-    <div class="navbar__actions">
-      <!-- Cliente: "Ristoranti" (elenco). Ristoratore: "Il mio ristorante". Testo e link li imposta renderHeaderProfilo -->
-      <a href="ristorante.html" class="btn btn--ghost btn--keep" id="nav-ristoranti">Ristoranti</a>
-      <a href="index.html" class="btn btn--ghost">Home</a>
-      <button type="button" class="btn btn--accent" id="btn-logout">Esci</button>
-    </div>
-
   </header>
 
   <!-- ============================================
@@ -214,7 +205,7 @@
        ============================================ -->
   <footer class="footer" role="contentinfo">
     <div class="container footer__inner">
-      <span class="footer__copy">© 2025 FastFood · Progetto PWM UniMI</span>
+      <span class="footer__copy">© 2025 FastFood_INNA · Progetto PWM UniMI</span>
       <ul class="footer__links" aria-label="Link footer">
         <li><a href="/privacy">Privacy</a></li>
         <li><a href="/termini">Termini</a></li>
@@ -227,6 +218,7 @@
   <!-- ============================================
        SCRIPT
        ============================================ -->
+  <script src="navbar.js"></script>
   <script>
     /* ──────────────────────────────────────────────
        COSTANTI
@@ -326,16 +318,6 @@
 
       // Mostra/nasconde i campi specifici per ruolo nel form modifica
       toggleCampiRuolo(ruolo);
-
-      // Link in navbar: il cliente sfoglia i ristoranti, il ristoratore apre la propria vetrina
-      const nav = document.getElementById('nav-ristoranti');
-      if (ruolo === 'ristoratore') {
-        nav.textContent = 'Il mio ristorante';
-        nav.href = 'ristorante.html?me=1';
-      } else {
-        nav.textContent = 'Ristoranti';
-        nav.href = 'ristorante.html';
-      }
     }
 
     /* ──────────────────────────────────────────────
@@ -533,15 +515,6 @@
         feedback.textContent = err.message;
         feedback.classList.add('form-feedback--error');
       }
-    });
-
-    /* ──────────────────────────────────────────────
-       LOGOUT
-       Rimuove il token e redirige al login.
-    ────────────────────────────────────────────── */
-    document.getElementById('btn-logout').addEventListener('click', () => {
-      localStorage.removeItem('ff_token');
-      window.location.href = 'login.html';
     });
 
     /* ──────────────────────────────────────────────

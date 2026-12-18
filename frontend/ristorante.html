@@ -10,16 +10,14 @@
 <body>
 
   <!-- ============================================
-       NAVBAR semplificata
-       I pulsanti (Accedi / Profilo / Esci...) sono disegnati da JS
-       in base allo stato di login (vedi disegnaNavbar).
+       NAVBAR condivisa: voci e pulsanti (Accedi / Esci...) li disegna navbar.js
+       in base allo stato di login.
        ============================================ -->
   <header class="navbar" id="navbar" role="banner">
     <a class="navbar__logo" href="index.html" aria-label="FastFood Home">
       <div class="navbar__logo-icon" aria-hidden="true">🍔</div>
       <span class="navbar__logo-wordmark">Fast<span>Food_INNA</span></span>
     </a>
-    <div class="navbar__actions" id="nav-actions"></div>
   </header>
 
   <main class="rist-main">
@@ -34,6 +32,7 @@
         <div class="rist-head">
           <h1 class="section__title" id="elenco-titolo">Scegli il <span>ristorante</span></h1>
           <p>Cerca per nome, per zona o per piatto e apri la vetrina del locale da cui vuoi ordinare.</p>
+          <p><a class="vetrina-back" href="piatti.html">🔎 Cerca tra tutti i piatti →</a></p>
         </div>
 
         <form class="rist-filters" id="form-filtri" role="search" aria-label="Ricerca ristoranti">
@@ -136,6 +135,7 @@
     </div>
   </footer>
 
+  <script src="navbar.js"></script>
   <script>
     /* ══════════════════════════════════════════════
        COSTANTI E FUNZIONI DI SUPPORTO
@@ -221,33 +221,6 @@
     function mostraVista(id) {
       document.getElementById('view-elenco').hidden  = id !== 'elenco';
       document.getElementById('view-vetrina').hidden = id !== 'vetrina';
-    }
-
-    /* ══════════════════════════════════════════════
-       NAVBAR — cambia in base al login
-       ══════════════════════════════════════════════ */
-    function disegnaNavbar(sessione) {
-      const box = document.getElementById('nav-actions');
-      box.replaceChildren();
-      if (!sessione) {
-        box.append(
-          h('a', { class: 'btn btn--ghost btn--keep', href: 'login.html' }, 'Accedi'),
-          h('a', { class: 'btn btn--accent', href: 'login.html?mode=register' }, 'Registrati')
-        );
-        return;
-      }
-      if (sessione.ruolo === 'ristoratore') {
-        box.append(h('a', { class: 'btn btn--ghost btn--keep', href: 'ristorante.html?me=1' }, 'Il mio ristorante'));
-      } else {
-        box.append(h('a', { class: 'btn btn--ghost btn--keep', href: 'ristorante.html' }, 'Ristoranti'));
-      }
-      box.append(
-        h('a', { class: 'btn btn--ghost btn--keep', href: 'profilo.html' }, 'Profilo'),
-        h('button', {
-          class: 'btn btn--accent', type: 'button',
-          onclick: () => { localStorage.removeItem('ff_token'); window.location.href = 'login.html'; }
-        }, 'Esci')
-      );
     }
 
     /* ══════════════════════════════════════════════
@@ -490,6 +463,7 @@
     let sessioneAttiva = null;   // { token, username, ruolo } di chi è loggato (impostata in avvio)
     let vetrinaMia = false;      // true se stiamo guardando la vetrina del ristoratore loggato
     let timerCatalogo = null;    // debounce della ricerca nel catalogo
+    let catalogoCache = { piatti: [], totale: 0 };   // ultimi risultati mostrati (per ridisegnarli dopo una modifica)
 
     /**
      * Chiamata alle API con metodo e corpo JSON (POST, DELETE...), con token JWT.
@@ -529,50 +503,100 @@
       if (nome) q.set('nome', nome);
       try {
         const r = await apiGet('/dishes/catalog?' + q);
-        disegnaCatalogo(r.dati || [], r.totale || 0);
+        catalogoCache = { piatti: r.dati || [], totale: r.totale || 0 };
+        disegnaCatalogo();
       } catch (e) {
         messaggioCatalogo('Impossibile leggere il catalogo: ' + e.message, true);
       }
     }
 
-    /** Elenco risultati del catalogo: per ogni piatto un campo prezzo e il pulsante "Aggiungi". */
-    function disegnaCatalogo(piatti, totale) {
+    /** Trova il piatto del menu corrispondente a un piatto del catalogo (null se non è ancora nel menu). */
+    function piattoNelMenu(pCatalogo) {
+      return menu.find((m) => (pCatalogo.sourceId && m.sourceId === pCatalogo.sourceId) || m.nome === pCatalogo.nome) || null;
+    }
+
+    /**
+     * Elenco risultati del catalogo (da catalogoCache).
+     * - piatto NON ancora nel menu  -> campo prezzo vuoto + pulsante "Aggiungi"
+     * - piatto GIÀ nel menu         -> campo prezzo col prezzo attuale + pulsante "Modifica"
+     * @param {boolean} senzaMessaggio true per non sovrascrivere il messaggio di conferma
+     */
+    function disegnaCatalogo(senzaMessaggio = false) {
+      const { piatti, totale } = catalogoCache;
       const lista = document.getElementById('catalogo-lista');
       lista.replaceChildren();
-      messaggioCatalogo(piatti.length
-        ? `${totale} piatti nel catalogo${totale > piatti.length ? ` (mostro i primi ${piatti.length}: affina la ricerca)` : ''}`
-        : 'Nessun piatto trovato nel catalogo.');
+      if (!senzaMessaggio) {
+        messaggioCatalogo(piatti.length
+          ? `${totale} piatti nel catalogo${totale > piatti.length ? ` (mostro i primi ${piatti.length}: affina la ricerca)` : ''}`
+          : 'Nessun piatto trovato nel catalogo.');
+      }
 
       piatti.forEach((p) => {
+        const nelMenu = piattoNelMenu(p);
         const prezzo = h('input', { type: 'number', min: '0', step: '0.10', placeholder: 'Prezzo €', 'aria-label': 'Prezzo di ' + p.nome });
-        const bottone = h('button', { class: 'btn btn--accent btn--keep', type: 'button' }, 'Aggiungi');
-        bottone.addEventListener('click', () => aggiungiPiattoAlMenu(p, prezzo.value, bottone));
+        if (nelMenu) prezzo.value = nelMenu.prezzo;
+        const bottone = nelMenu
+          ? h('button', { class: 'btn btn--ghost btn--keep', type: 'button' }, 'Modifica')
+          : h('button', { class: 'btn btn--accent btn--keep', type: 'button' }, 'Aggiungi');
+        bottone.addEventListener('click', () =>
+          nelMenu ? modificaPrezzoPiatto(nelMenu, prezzo.value, bottone) : aggiungiPiattoAlMenu(p, prezzo.value, bottone));
         lista.append(h('li', { class: 'catalogo__riga' },
-          h('div', {}, h('strong', { text: p.nome }), h('span', { class: 'catalogo__tipo', text: p.tipologia })),
+          h('div', {}, h('strong', { text: p.nome }), h('span', { class: 'catalogo__tipo', text: p.tipologia }),
+            nelMenu ? h('span', { class: 'catalogo__nelmenu', text: '✓ nel menu' }) : null),
           prezzo, bottone));
       });
+    }
+
+    /** Converte il testo del campo prezzo in numero (accetta anche la virgola). NaN se non valido. */
+    function leggiPrezzo(testo) {
+      const n = Number(String(testo).replace(',', '.'));
+      return testo === '' || !Number.isFinite(n) || n < 0 ? NaN : n;
     }
 
     /**
      * POST /api/dishes (protetta, ristoratore) — body { catalogId, prezzo }
      * Copia il piatto del catalogo nel menu di questo ristorante con il prezzo scelto,
-     * poi ricarica la vetrina per mostrarlo.
+     * poi ricarica la vetrina: nel catalogo quel piatto passa da "Aggiungi" a "Modifica".
      */
     async function aggiungiPiattoAlMenu(piatto, prezzoTesto, bottone) {
-      const prezzo = Number(String(prezzoTesto).replace(',', '.'));
-      if (prezzoTesto === '' || !Number.isFinite(prezzo) || prezzo < 0) {
+      const prezzo = leggiPrezzo(prezzoTesto);
+      if (Number.isNaN(prezzo)) {
         messaggioCatalogo('Inserisci un prezzo valido per "' + piatto.nome + '".', true);
         return;
       }
       bottone.disabled = true;
       try {
         await apiInvia('POST', '/dishes', sessioneAttiva.token, { catalogId: piatto._id, prezzo });
-        messaggioCatalogo('"' + piatto.nome + '" aggiunto al menu.');
         await caricaVetrina(ristoranteCorrente.id, true);   // ricarica il menu
+        disegnaCatalogo(true);                              // ora la riga mostra "Modifica"
+        messaggioCatalogo('"' + piatto.nome + '" aggiunto al menu.');
       } catch (e) {
         if (e.status === 401) { localStorage.removeItem('ff_token'); window.location.replace('login.html'); return; }
         messaggioCatalogo(e.status === 409 ? '"' + piatto.nome + '" è già nel tuo menu.' : e.message, true);
-      } finally {
+        bottone.disabled = false;
+      }
+    }
+
+    /**
+     * PUT /api/dishes/:id (protetta, ristoratore) — body { prezzo }
+     * Cambia il prezzo di un piatto già presente nel proprio menu.
+     * (Gli ordini già fatti non cambiano: conservano il prezzo di allora.)
+     */
+    async function modificaPrezzoPiatto(piatto, prezzoTesto, bottone) {
+      const prezzo = leggiPrezzo(prezzoTesto);
+      if (Number.isNaN(prezzo)) {
+        messaggioCatalogo('Inserisci un prezzo valido per "' + piatto.nome + '".', true);
+        return;
+      }
+      bottone.disabled = true;
+      try {
+        await apiInvia('PUT', '/dishes/' + piatto._id, sessioneAttiva.token, { prezzo });
+        await caricaVetrina(ristoranteCorrente.id, true);
+        disegnaCatalogo(true);
+        messaggioCatalogo('Prezzo di "' + piatto.nome + '" aggiornato a ' + EURO.format(prezzo) + '.');
+      } catch (e) {
+        if (e.status === 401) { localStorage.removeItem('ff_token'); window.location.replace('login.html'); return; }
+        messaggioCatalogo(e.message, true);
         bottone.disabled = false;
       }
     }
@@ -587,6 +611,7 @@
       try {
         await apiInvia('DELETE', '/dishes/' + piatto._id, sessioneAttiva.token);
         await caricaVetrina(ristoranteCorrente.id, true);
+        disegnaCatalogo(true);      // nel catalogo la riga torna a "Aggiungi"
       } catch (e) {
         if (e.status === 401) { localStorage.removeItem('ff_token'); window.location.replace('login.html'); return; }
         alert(e.message);
@@ -794,7 +819,6 @@
        ══════════════════════════════════════════════ */
     async function avvio() {
       const sessione = leggiSessione();
-      disegnaNavbar(sessione);
       sessioneAttiva = sessione;
       puoOrdinare = !!sessione && sessione.ruolo === 'cliente';
       attivaGestioni();

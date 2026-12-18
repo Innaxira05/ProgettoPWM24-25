@@ -10,55 +10,29 @@
 <body>
 
   <!-- ============================================
-       NAVBAR: le 4 voci dei macro-scenari + pulsanti di accesso.
-       I pulsanti (Accedi/Registrati oppure Esci) li disegna JS in base al login.
+       NAVBAR condivisa: le 4 voci e i pulsanti (Accedi/Registrati oppure Esci)
+       li disegna navbar.js in base al login.
        ============================================ -->
   <header class="navbar" id="navbar" role="banner">
     <a class="navbar__logo" href="index.html" aria-label="FastFood_INNA Home">
       <div class="navbar__logo-icon" aria-hidden="true">🍔</div>
       <span class="navbar__logo-wordmark">Fast<span>Food_INNA</span></span>
     </a>
-    <nav aria-label="Navigazione principale">
-      <ul class="navbar__links">
-        <li><a href="profilo.html">Profilo</a></li>
-        <li><a id="nav-ristorante" href="ristorante.html">Ristorante</a></li>
-        <li><a href="ordini.html" aria-current="page">Ordini</a></li>
-        <li><a href="consegne.html">Consegne</a></li>
-      </ul>
-    </nav>
-    <div class="navbar__actions">
-      <span id="nav-actions" class="nav-actions"></span>
-      <button class="navbar__hamburger" id="hamburger"
-              aria-label="Apri menu" aria-expanded="false" aria-controls="mobile-drawer">
-        <span></span><span></span><span></span>
-      </button>
-    </div>
   </header>
-
-  <nav class="mobile-drawer" id="mobile-drawer" aria-label="Menu mobile" aria-hidden="true">
-    <a href="profilo.html">Profilo</a>
-    <a id="drawer-ristorante" href="ristorante.html">Ristorante</a>
-    <a href="ordini.html">Ordini</a>
-    <a href="consegne.html">Consegne</a>
-    <a id="drawer-accesso" href="login.html">Accedi</a>
-  </nav>
 
   <main class="ord-main">
     <div class="container">
       <div class="ord-head">
-        <h1 class="section__title">I miei <span>ordini</span></h1>
+        <h1 class="section__title">Il mio storico <span>ordini</span></h1>
         <p id="ord-sub">Segui lo stato dei tuoi ordini: in preparazione, in consegna, consegnato.</p>
       </div>
 
       <div class="ord-toolbar">
-        <label for="f-stato">Stato</label>
-        <select id="f-stato">
-          <option value="">Tutti</option>
-          <option value="ordinato">Ordinato</option>
-          <option value="in_preparazione">In preparazione</option>
-          <option value="in_consegna">In consegna</option>
-          <option value="consegnato">Consegnato</option>
-        </select>
+        <div class="ord-tabs" role="tablist" aria-label="Filtra per stato" id="ord-tabs">
+          <button type="button" class="ord-tab is-active" role="tab" aria-selected="true"  data-scope="corso">In corso</button>
+          <button type="button" class="ord-tab"           role="tab" aria-selected="false" data-scope="storico">Storico</button>
+          <button type="button" class="ord-tab"           role="tab" aria-selected="false" data-scope="tutti">Tutti</button>
+        </div>
         <span class="ord-count" id="ord-count" aria-live="polite"></span>
       </div>
 
@@ -78,6 +52,7 @@
     </div>
   </footer>
 
+  <script src="navbar.js"></script>
   <script>
     const API = '/api';
     const ENDPOINT = '/orders';   // lista: GET /api/orders oppure GET /api/deliveries
@@ -144,26 +119,6 @@
     const ETICHETTE = { ordinato: 'Ordinato', in_preparazione: 'In preparazione', in_consegna: 'In consegna', consegnato: 'Consegnato' };
     const FASI = ['ordinato', 'in_preparazione', 'in_consegna', 'consegnato'];
 
-    /** Navbar: link "Ristorante" giusto per il ruolo + pulsante Accedi/Esci. */
-    function disegnaNavbar(sessione) {
-      const box = document.getElementById('nav-actions');
-      box.replaceChildren();
-      const linkRist = sessione && sessione.ruolo === 'ristoratore' ? 'ristorante.html?me=1' : 'ristorante.html';
-      document.getElementById('nav-ristorante').href = linkRist;
-      document.getElementById('drawer-ristorante').href = linkRist;
-      const acc = document.getElementById('drawer-accesso');
-      if (!sessione) {
-        box.append(h('a', { class: 'btn btn--ghost btn--keep', href: 'login.html' }, 'Accedi'),
-                   h('a', { class: 'btn btn--accent', href: 'login.html?mode=register' }, 'Registrati'));
-        return;
-      }
-      const esci = () => { localStorage.removeItem('ff_token'); window.location.href = 'login.html'; };
-      box.append(h('button', { class: 'btn btn--accent', type: 'button', onclick: esci }, 'Esci'));
-      acc.textContent = 'Esci';
-      acc.href = '#';
-      acc.addEventListener('click', (e) => { e.preventDefault(); esci(); });
-    }
-
     const elStato = document.getElementById('stato');
     function mostraStato(testo, errore = false) {
       elStato.textContent = testo;
@@ -180,9 +135,37 @@
         fasi.map((f, i) => h('li', { class: 'steps__item' + (i <= idx ? ' is-done' : '') + (i === idx ? ' is-now' : '') }, ETICHETTE[f])));
     }
 
+    /* ── Elenco con schede "In corso / Storico / Tutti" (filtro lato browser) ── */
+    let tuttiGliOrdini = [];      // risposta completa del server
+    let scopeAttivo = 'corso';    // scheda selezionata
+
+    /** "In corso" = non ancora consegnato; "Storico" = consegnato; "Tutti" = senza filtro. */
+    function inScope(o, scope) {
+      return scope === 'tutti' || (scope === 'storico' ? o.stato === 'consegnato' : o.stato !== 'consegnato');
+    }
+
+    /** Aggiorna i numeri accanto alle schede (es. "In corso (2)"). */
+    function aggiornaTab() {
+      const nomi = { corso: 'In corso', storico: 'Storico', tutti: 'Tutti' };
+      document.querySelectorAll('.ord-tab').forEach((b) => {
+        const sc = b.dataset.scope;
+        b.textContent = `${nomi[sc]} (${tuttiGliOrdini.filter((o) => inScope(o, sc)).length})`;
+        b.classList.toggle('is-active', sc === scopeAttivo);
+        b.setAttribute('aria-selected', String(sc === scopeAttivo));
+      });
+    }
+
     /** Scheda di un ordine. `azioni` = eventuale bottone (avanza / conferma ricezione). */
     function schedaOrdine(o, ruolo) {
-      const chi = ruolo === 'ristoratore' ? 'Ordine #' + String(o._id).slice(-6).toUpperCase() : (o.ristoranteNome || 'Ristorante');
+      const idBreve = String(o._id).slice(-6).toUpperCase();
+      const chi = ruolo === 'ristoratore' ? 'Ordine #' + idBreve : (o.ristoranteNome || 'Ristorante');
+      // Il backend, per il ristoratore, restituisce "cliente" come oggetto { _id, username, nome, cognome }
+      const cli = o.cliente && typeof o.cliente === 'object' ? o.cliente : null;
+      const nomeCliente = cli ? ([cli.nome, cli.cognome].filter(Boolean).join(' ') || cli.username || 'Cliente') : null;
+      const sottotitolo = ruolo === 'ristoratore'
+        ? (cli ? `👤 ${nomeCliente}${cli.username ? ' (@' + cli.username + ')' : ''} · ID cliente ${String(cli._id).slice(-6).toUpperCase()}`
+               : '👤 Cliente non disponibile')
+        : 'Ordine #' + idBreve;
       const righe = (o.righe || []).map((r) =>
         h('li', {}, h('span', { text: `${r.quantita} × ${r.nome}` }), h('span', { text: eur(r.prezzoUnitario * r.quantita) })));
       const dettagli = [
@@ -194,7 +177,7 @@
 
       const card = h('article', { class: 'ord-card' },
         h('header', { class: 'ord-card__top' },
-          h('div', {}, h('h2', { class: 'ord-card__title', text: chi }), h('p', { class: 'ord-card__date', text: data(o.createdAt) })),
+          h('div', {}, h('h2', { class: 'ord-card__title', text: chi }), h('p', { class: 'ord-card__cliente', text: sottotitolo }), h('p', { class: 'ord-card__date', text: data(o.createdAt) })),
           h('span', { class: 'ord-badge ord-badge--' + o.stato, text: ETICHETTE[o.stato] || o.stato })),
         barraStato(o),
         h('div', { class: 'ord-tags' }, dettagli),
@@ -232,67 +215,65 @@
     }
 
     /**
-     * GET /api/orders?stato=  (protetta)
-     * Il backend sceglie da solo cosa restituire in base al ruolo nel token.
-     * Viene richiamata ogni 15 s (polling) per aggiornare gli stati "quasi in tempo reale".
+     * GET /api/orders  (protetta)
+     * Il backend sceglie da solo cosa restituire in base al ruolo nel token:
+     *   cliente     -> i suoi ordini (presenti e passati)
+     *   ristoratore -> tutti gli ordini del suo ristorante, con i dati del cliente
+     * Richiamata ogni 15 s (polling) per aggiornare gli stati.
      */
     async function carica() {
-      const stato = document.getElementById('f-stato').value;
       try {
-        const ordini = await api('GET', ENDPOINT + (stato ? '?stato=' + stato : ''), sessione.token);
-        const lista = document.getElementById('ord-list');
-        lista.replaceChildren();
-        document.getElementById('ord-count').textContent = ordini.length + (ordini.length === 1 ? ' ordine' : ' ordini');
-        if (!ordini.length) {
-          mostraStato(sessione.ruolo === 'ristoratore'
-            ? 'Nessun ordine ricevuto per ora.'
-            : 'Non hai ancora fatto ordini. Scegli un ristorante e ordina il tuo primo piatto!');
-          return;
-        }
-        elStato.hidden = true;
-        ordini.forEach((o) => {
-          const card = schedaOrdine(o, sessione.ruolo);
-          const box = card.querySelector('.ord-azioni');
-          if (sessione.ruolo === 'ristoratore' && (o.stato === 'ordinato' || o.stato === 'in_preparazione')) {
-            const testo = o.stato === 'ordinato' ? 'Inizia preparazione' : (o.modalita === 'ritiro' ? 'Pronto: consegna al cliente' : 'Metti in consegna');
-            box.append(h('button', { class: 'btn btn--accent', type: 'button', onclick: (e) => avanza(o._id, e.currentTarget) }, testo));
-          }
-          lista.append(card);
-        });
+        tuttiGliOrdini = await api('GET', ENDPOINT, sessione.token);
+        disegna();
       } catch (e) {
         if (e.status === 401) { localStorage.removeItem('ff_token'); window.location.href = 'login.html'; return; }
         mostraStato(e.message, true);
       }
     }
 
+    /** Ridisegna l'elenco in base alla scheda scelta (In corso / Storico / Tutti). */
+    function disegna() {
+      aggiornaTab();
+      const lista = document.getElementById('ord-list');
+      lista.replaceChildren();
+      const visibili = tuttiGliOrdini.filter((o) => inScope(o, scopeAttivo));
+      document.getElementById('ord-count').textContent = visibili.length + (visibili.length === 1 ? ' ordine' : ' ordini');
+      if (!visibili.length) {
+        mostraStato(scopeAttivo === 'corso'
+          ? (sessione.ruolo === 'ristoratore' ? 'Nessun ordine in corso.' : 'Nessun ordine in corso: scegli un ristorante e ordina!')
+          : scopeAttivo === 'storico' ? 'Ancora nessun ordine consegnato.' : 'Non ci sono ordini.');
+        return;
+      }
+      elStato.hidden = true;
+      visibili.forEach((o) => {
+        const card = schedaOrdine(o, sessione.ruolo);
+        const box = card.querySelector('.ord-azioni');
+        if (sessione.ruolo === 'ristoratore' && (o.stato === 'ordinato' || o.stato === 'in_preparazione')) {
+          const testo = o.stato === 'ordinato' ? 'Inizia preparazione' : (o.modalita === 'ritiro' ? 'Pronto: consegna al cliente' : 'Metti in consegna');
+          box.append(h('button', { class: 'btn btn--accent', type: 'button', onclick: (e) => avanza(o._id, e.currentTarget) }, testo));
+        }
+        lista.append(card);
+      });
+    }
+
+    /** Collega le schede e avvia il caricamento (con aggiornamento automatico ogni 15 s). */
     function avvio() {
-      disegnaNavbar(sessione);
       if (!sessione) {
         mostraStato('Per vedere i tuoi ordini devi accedere.');
         elStato.append(document.createElement('br'), h('a', { class: 'btn btn--accent', href: 'login.html', style: 'margin-top:1rem' }, 'Accedi'));
         document.querySelector('.ord-toolbar').hidden = true;
         return;
       }
-      if (sessione.ruolo === 'ristoratore') {
-        document.getElementById('ord-sub').textContent = 'Gli ordini ricevuti dal tuo ristorante: fai avanzare lo stato man mano che li prepari.';
-      }
-      document.getElementById('f-stato').addEventListener('change', carica);
+      document.querySelector('.section__title').textContent = sessione.ruolo === 'ristoratore' ? 'Storico ordini ricevuti' : 'Il mio storico ordini';
+      document.getElementById('ord-sub').textContent = sessione.ruolo === 'ristoratore'
+        ? 'Tutti gli ordini del tuo ristorante, con il cliente: fai avanzare lo stato man mano che li prepari.'
+        : 'Gli ordini che hai fatto, quelli in corso e quelli passati.';
+      document.querySelectorAll('.ord-tab').forEach((b) => b.addEventListener('click', () => { scopeAttivo = b.dataset.scope; disegna(); }));
       carica();
       timer = setInterval(carica, 15000);
     }
     avvio();
 
-    /* Hamburger (mobile) */
-    const hamburger = document.getElementById('hamburger');
-    const drawer = document.getElementById('mobile-drawer');
-    const navbar = document.getElementById('navbar');
-    hamburger.addEventListener('click', () => {
-      const isOpen = drawer.classList.toggle('open');
-      navbar.classList.toggle('open', isOpen);
-      hamburger.setAttribute('aria-expanded', isOpen);
-      drawer.setAttribute('aria-hidden', !isOpen);
-      document.body.style.overflow = isOpen ? 'hidden' : '';
-    });
   </script>
 
 </body>

@@ -353,3 +353,5 @@
 .ordine-msg--errore { color: var(--clr-accent-2); }
 #btn-conferma { width: 100%; margin-top: .75rem; justify-content: center; }
 @media (max-width: 768px) { .carrello { position: static; } .catalogo__riga { grid-template-columns: 1fr 6rem; } .catalogo__riga button { grid-column: 1 / -1; } }
+
+.catalogo__nelmenu { margin-left: .5rem; font-family: var(--font-mono); font-size: .65rem; color: #16a34a; }

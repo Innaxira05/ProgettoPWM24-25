@@ -114,8 +114,11 @@ router.get('/', async (req, res) => {
     filtro.ristorante = rist._id;
   }
   if (req.query.stato) filtro.stato = req.query.stato;
-  res.json(await Order.find(filtro).sort('-createdAt'));
-});
+  const query = Order.find(filtro).sort('-createdAt');
+  // Il ristoratore vede anche CHI ha ordinato: sostituisco l'id del cliente con username, nome e cognome
+  if (req.utente.ruolo === 'ristoratore') query.populate('cliente', 'username nome cognome');
+  res.json(await query);
+  });
 
 /**
  * @openapi
