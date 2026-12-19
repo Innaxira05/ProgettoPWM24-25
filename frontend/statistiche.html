@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FastFood_INNA — Statistiche</title>
+  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="ristorante.css" />   <!-- riuso titoli e messaggi -->
+  <link rel="stylesheet" href="statistiche.css" />
+</head>
+<body>
+
+  <!-- NAVBAR condivisa: voci e pulsanti li disegna navbar.js (la voce "Statistiche" compare solo ai ristoratori) -->
+  <header class="navbar" id="navbar" role="banner">
+    <a class="navbar__logo" href="index.html" aria-label="FastFood_INNA Home">
+      <div class="navbar__logo-icon" aria-hidden="true">🍔</div>
+      <span class="navbar__logo-wordmark">Fast<span>Food_INNA</span></span>
+    </a>
+  </header>
+
+  <main class="rist-main">
+    <div class="container">
+
+      <div class="rist-head">
+        <h1 class="section__title">Statistiche del <span>ristorante</span></h1>
+        <p id="sottotitolo">Come sta andando il tuo ristorante: ordini, incassi e piatti più venduti.</p>
+      </div>
+
+      <div id="contenuto" hidden>
+        <!-- Numeri principali -->
+        <section class="st-kpi" aria-label="Numeri principali" id="st-kpi"></section>
+
+        <div class="st-colonne">
+          <!-- Ordini divisi per stato -->
+          <section class="st-box" aria-labelledby="t-stati">
+            <h2 id="t-stati">Ordini per stato</h2>
+            <ul class="st-barre" id="st-stati"></ul>
+          </section>
+
+          <!-- Top 5 piatti per quantità venduta -->
+          <section class="st-box" aria-labelledby="t-piatti">
+            <h2 id="t-piatti">Piatti più venduti</h2>
+            <ol class="st-barre" id="st-piatti"></ol>
+          </section>
+        </div>
+        <p class="nota-allergeni">L'incasso e lo scontrino medio contano solo gli ordini già consegnati. I piatti più venduti contano tutti gli ordini ricevuti.</p>
+      </div>
+
+      <p class="stato" id="stato" role="status">Caricamento…</p>
+
+    </div>
+  </main>
+
+  <footer class="footer" role="contentinfo">
+    <div class="container footer__inner">
+      <span class="footer__copy">© 2025 FastFood_INNA · Progetto PWM UniMI</span>
+      <ul class="footer__links" aria-label="Link footer">
+        <li><a href="/privacy">Privacy</a></li>
+        <li><a href="/termini">Termini</a></li>
+        <li><a href="/contatti">Contatti</a></li>
+      </ul>
+    </div>
+  </footer>
+
+  <script src="navbar.js"></script>
+  <script>
+    const API = '/api';
+    const EURO = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' });
+    const STATI = [['ordinato', 'Ordinato'], ['in_preparazione', 'In preparazione'], ['in_consegna', 'In consegna'], ['consegnato', 'Consegnato']];
+
+    /** Crea un elemento DOM in modo sicuro (testi sempre come testo, mai come HTML). */
+    function h(tag, props = {}, ...children) {
+      const node = document.createElement(tag);
+      for (const [k, v] of Object.entries(props)) {
+        if (k === 'class')           node.className = v;
+        else if (k === 'text')       node.textContent = v;
+        else if (k === 'style')      node.setAttribute('style', v);
+        else                         node.setAttribute(k, v);
+      }
+      children.flat().forEach((c) => { if (c != null) node.append(c); });
+      return node;
+    }
+
+    /** Legge la sessione dal token JWT (localStorage "ff_token"); null se non loggato o scaduto. */
+    function leggiSessione() {
+      const token = localStorage.getItem('ff_token');
+      if (!token) return null;
+      try {
+        const p = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+        if (p.exp && p.exp * 1000 < Date.now()) return null;
+        return { token, username: p.username, ruolo: p.ruolo };
+      } catch { return null; }
+    }
+    const sessione = leggiSessione();
+
+    const elStato = document.getElementById('stato');
+    function mostraStato(testo, errore = false) {
+      elStato.textContent = testo;
+      elStato.className = 'stato' + (errore ? ' stato--errore' : '');
+      elStato.hidden = !testo;
+    }
+
+    /**
+     * GET /api/restaurants/me/stats  (protetta, solo ristoratore)
+     * Risposta: { ordiniPerStato:[{stato,ordini}], incassoTotale, ordiniConclusi, piattiPiuVenduti:[{nome,quantita}] }
+     * Calcolata dal server con aggregation pipeline MongoDB: qui la mostriamo soltanto.
+     */
+    async function carica() {
+      try {
+        const res = await fetch(API + '/restaurants/me/stats', { headers: { Authorization: 'Bearer ' + sessione.token } });
+        const s = await res.json();
+        if (res.status === 401) { localStorage.removeItem('ff_token'); window.location.replace('login.html'); return; }
+        if (!res.ok) throw new Error(s.message || 'Errore ' + res.status);
+        disegna(s);
+      } catch (e) {
+        mostraStato('Impossibile caricare le statistiche: ' + e.message, true);
+      }
+    }
+
+    /** Una scheda con un numero grande (es. "Incasso — 120,50 €"). */
+    function kpi(etichetta, valore, nota) {
+      return h('div', { class: 'st-kpi__box' },
+        h('span', { class: 'st-kpi__label', text: etichetta }),
+        h('strong', { class: 'st-kpi__valore', text: valore }),
+        nota ? h('span', { class: 'st-kpi__nota', text: nota }) : null);
+    }
+
+    /** Una riga con barra proporzionale: etichetta, barra larga in % rispetto al massimo, valore. */
+    function riga(etichetta, valore, massimo) {
+      const perc = massimo ? Math.round((valore / massimo) * 100) : 0;
+      return h('li', { class: 'st-riga' },
+        h('span', { class: 'st-riga__nome', text: etichetta }),
+        h('span', { class: 'st-barra', 'aria-hidden': 'true' }, h('span', { class: 'st-barra__pieno', style: `width:${perc}%` })),
+        h('span', { class: 'st-riga__valore', text: String(valore) }));
+    }
+
+    /** Disegna numeri principali, ordini per stato e piatti più venduti. */
+    function disegna(s) {
+      const perStato = Object.fromEntries(STATI.map(([k]) => [k, 0]));       // tutti gli stati partono da 0
+      (s.ordiniPerStato || []).forEach((x) => { perStato[x.stato] = x.ordini; });
+      const totaleOrdini = Object.values(perStato).reduce((a, b) => a + b, 0);
+
+      if (!totaleOrdini) {
+        document.getElementById('contenuto').hidden = true;
+        mostraStato('Ancora nessun ordine: le statistiche compariranno quando arriveranno i primi ordini.');
+        return;
+      }
+
+      const conclusi = s.ordiniConclusi || 0;
+      const incasso = s.incassoTotale || 0;
+      const kp = document.getElementById('st-kpi');
+      kp.replaceChildren(
+        kpi('Ordini ricevuti', String(totaleOrdini), `${totaleOrdini - perStato.consegnato} ancora in corso`),
+        kpi('Ordini consegnati', String(conclusi)),
+        kpi('Incasso', EURO.format(incasso), 'ordini consegnati'),
+        kpi('Scontrino medio', conclusi ? EURO.format(incasso / conclusi) : '—', 'per ordine consegnato'));
+
+      const maxStato = Math.max(...Object.values(perStato));
+      document.getElementById('st-stati').replaceChildren(...STATI.map(([k, nome]) => riga(nome, perStato[k], maxStato)));
+
+      const top = s.piattiPiuVenduti || [];
+      const maxPiatto = top.length ? top[0].quantita : 0;                     // il server li manda già ordinati
+      document.getElementById('st-piatti').replaceChildren(
+        ...(top.length ? top.map((p) => riga(p.nome, p.quantita, maxPiatto)) : [h('li', { class: 'st-vuoto', text: 'Nessun piatto venduto.' })]));
+
+      mostraStato('');
+      document.getElementById('contenuto').hidden = false;
+    }
+
+    /* Avvio: la pagina è riservata ai ristoratori */
+    if (!sessione) {
+      mostraStato('Per vedere le statistiche devi accedere come ristoratore.');
+      elStato.append(document.createElement('br'), h('a', { class: 'btn btn--accent', href: 'login.html', style: 'margin-top:1rem' }, 'Accedi'));
+    } else if (sessione.ruolo !== 'ristoratore') {
+      mostraStato('Questa pagina è riservata ai ristoratori.', true);
+    } else {
+      carica();
+    }
+  </script>
+</body>
+</html>

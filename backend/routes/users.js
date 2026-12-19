@@ -5,7 +5,8 @@ const Restaurant = require('../models/Restaurant');
 const Dish = require('../models/Dish');
 const Order = require('../models/Order');
 const HttpError = require('../utils/HttpError');
-const { autenticato, firmaToken } = require('../middleware/auth');
+const { autenticato, firmaToken, soloRuolo } = require('../middleware/auth');
+const { contiene, round2 } = require('../utils/helpers');
 const { geocodifica } = require('../utils/geo');
 
 router.use(autenticato); // tutte le rotte /users/* richiedono il login
@@ -28,6 +29,54 @@ async function costruisciProfilo(userId) {
 
 /**
  * @openapi
+ * /users/clienti:
+ *   get:
+ *     tags: [Utenti]
+ *     summary: Clienti registrati, con i loro acquisti presso il MIO ristorante (solo ristoratore)
+ *     description: "Restituisce solo dati non sensibili (username, nome, cognome, data di iscrizione). Mai email, telefono, indirizzo o pagamento."
+ *     security: [{ bearerAuth: [] }]
+ *     parameters: [{ in: query, name: q, schema: { type: string }, description: "cerca in username, nome e cognome" }]
+ *     responses:
+ *       200: { description: "[{ _id, username, nome, cognome, iscrittoIl, ordini, speso, ultimoOrdine }] ordinati per numero di ordini" }
+ *       403: { description: Solo per i ristoratori }
+ */
+// GET /api/users/clienti (ristoratore)
+// 1) legge i clienti registrati (con filtro di ricerca opzionale ?q=)
+// 2) con un'aggregazione conta, per ogni cliente, ordini e totale speso NEL ristorante di chi chiede
+// 3) unisce i due risultati: chi non ha mai ordinato compare con ordini = 0
+router.get('/clienti', soloRuolo('ristoratore'), async (req, res) => {
+  const rist = await Restaurant.findOne({ owner: req.utente.id });
+  if (!rist) throw new HttpError(404, 'Ristorante non trovato.');
+
+  const filtro = { ruolo: 'cliente' };
+  if (req.query.q) {
+    const re = contiene(String(req.query.q));
+    filtro.$or = [{ username: re }, { nome: re }, { cognome: re }];
+  }
+
+  const [clienti, stat] = await Promise.all([
+    User.find(filtro).select('username nome cognome createdAt'),   // solo campi non sensibili
+    Order.aggregate([
+      { $match: { ristorante: rist._id } },
+      { $group: { _id: '$cliente', ordini: { $sum: 1 }, speso: { $sum: '$totale' }, ultimoOrdine: { $max: '$createdAt' } } },
+    ]),
+  ]);
+  const perCliente = new Map(stat.map((s) => [String(s._id), s]));
+
+  const risultato = clienti.map((c) => {
+    const s = perCliente.get(String(c._id)) || {};
+    return {
+      _id: c._id, username: c.username, nome: c.nome, cognome: c.cognome, iscrittoIl: c.createdAt,
+      ordini: s.ordini || 0, speso: round2(s.speso || 0), ultimoOrdine: s.ultimoOrdine || null,
+    };
+  });
+  // prima i clienti che hanno ordinato di più, a parità in ordine alfabetico
+  risultato.sort((x, y) => y.ordini - x.ordini || x.username.localeCompare(y.username));
+  res.json(risultato);
+});
+
+/**
+ * @openapi
  * /users/me:
  *   get:
  *     tags: [Utenti]
@@ -37,7 +86,6 @@ async function costruisciProfilo(userId) {
  *       200: { description: Profilo }
  *       401: { description: Non autenticato }
  */
-
 // GET /api/users/me -> profilo completo dell'utente corrente
 router.get('/me', async (req, res) => {
   const profilo = await costruisciProfilo(req.utente.id);

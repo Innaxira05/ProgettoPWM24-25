@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FastFood_INNA — Clienti</title>
+  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="ristorante.css" />   <!-- riuso titoli, campi di ricerca, chip e messaggi -->
+  <link rel="stylesheet" href="clienti.css" />
+</head>
+<body>
+
+  <!-- NAVBAR condivisa: voci e pulsanti li disegna navbar.js (la voce "Clienti" compare solo ai ristoratori) -->
+  <header class="navbar" id="navbar" role="banner">
+    <a class="navbar__logo" href="index.html" aria-label="FastFood_INNA Home">
+      <div class="navbar__logo-icon" aria-hidden="true">🍔</div>
+      <span class="navbar__logo-wordmark">Fast<span>Food_INNA</span></span>
+    </a>
+  </header>
+
+  <main class="rist-main">
+    <div class="container">
+
+      <div class="rist-head">
+        <h1 class="section__title">Clienti <span>registrati</span></h1>
+        <p>I clienti iscritti al sito e quanto hanno ordinato dal tuo ristorante. Per la privacy vedi solo nome e username, non gli altri dati personali.</p>
+      </div>
+
+      <div class="cli-toolbar" id="cli-toolbar" hidden>
+        <div class="chips" id="cli-filtro" role="group" aria-label="Filtra i clienti">
+          <button type="button" class="chip" data-filtro="tutti"    aria-pressed="true">Tutti</button>
+          <button type="button" class="chip" data-filtro="ordinato" aria-pressed="false">Hanno ordinato da te</button>
+        </div>
+        <div class="vetrina-search">
+          <label for="f-cerca">Cerca cliente</label>
+          <input type="search" id="f-cerca" placeholder="nome, cognome o username" autocomplete="off" />
+        </div>
+      </div>
+
+      <p class="rist-count" id="conta" aria-live="polite"></p>
+      <div class="cli-tabella-box" id="tabella-box" hidden>
+        <table class="cli-tabella">
+          <thead>
+            <tr><th>Cliente</th><th>ID</th><th>Iscritto dal</th><th class="num">Ordini</th><th class="num">Speso</th><th>Ultimo ordine</th></tr>
+          </thead>
+          <tbody id="cli-righe"></tbody>
+        </table>
+      </div>
+      <p class="stato" id="stato" role="status">Caricamento…</p>
+
+    </div>
+  </main>
+
+  <footer class="footer" role="contentinfo">
+    <div class="container footer__inner">
+      <span class="footer__copy">© 2025 FastFood_INNA · Progetto PWM UniMI</span>
+      <ul class="footer__links" aria-label="Link footer">
+        <li><a href="/privacy">Privacy</a></li>
+        <li><a href="/termini">Termini</a></li>
+        <li><a href="/contatti">Contatti</a></li>
+      </ul>
+    </div>
+  </footer>
+
+  <script src="navbar.js"></script>
+  <script>
+    const API = '/api';
+    const EURO = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' });
+    const dataIT = (d) => (d ? new Date(d).toLocaleDateString('it-IT') : '—');
+
+    let clienti = [];          // risposta del server
+    let filtro = 'tutti';      // 'tutti' | 'ordinato'
+    let timer = null;          // debounce della ricerca
+    let richiestaN = 0;        // scarta le risposte arrivate in ritardo
+
+    /** Crea un elemento DOM in modo sicuro (testi sempre come testo, mai come HTML). */
+    function h(tag, props = {}, ...children) {
+      const node = document.createElement(tag);
+      for (const [k, v] of Object.entries(props)) {
+        if (k === 'class')           node.className = v;
+        else if (k === 'text')       node.textContent = v;
+        else if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
+        else                         node.setAttribute(k, v);
+      }
+      children.flat().forEach((c) => { if (c != null) node.append(c); });
+      return node;
+    }
+
+    /** Legge la sessione dal token JWT (localStorage "ff_token"); null se non loggato o scaduto. */
+    function leggiSessione() {
+      const token = localStorage.getItem('ff_token');
+      if (!token) return null;
+      try {
+        const p = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+        if (p.exp && p.exp * 1000 < Date.now()) return null;
+        return { token, username: p.username, ruolo: p.ruolo };
+      } catch { return null; }
+    }
+    const sessione = leggiSessione();
+
+    const elStato = document.getElementById('stato');
+    function mostraStato(testo, errore = false) {
+      elStato.textContent = testo;
+      elStato.className = 'stato' + (errore ? ' stato--errore' : '');
+      elStato.hidden = !testo;
+    }
+
+    /**
+     * GET /api/users/clienti?q=  (protetta, solo ristoratore)
+     * Elenco dei clienti registrati con, per ognuno, ordini e totale speso nel MIO ristorante.
+     * Il server restituisce solo dati non sensibili.
+     */
+    async function carica() {
+      const mia = ++richiestaN;
+      const q = document.getElementById('f-cerca').value.trim();
+      try {
+        const res = await fetch(API + '/users/clienti' + (q ? '?q=' + encodeURIComponent(q) : ''),
+          { headers: { Authorization: 'Bearer ' + sessione.token } });
+        const dati = await res.json();
+        if (mia !== richiestaN) return;
+        if (res.status === 401) { localStorage.removeItem('ff_token'); window.location.replace('login.html'); return; }
+        if (!res.ok) throw new Error(dati.message || 'Errore ' + res.status);
+        clienti = dati;
+        disegna();
+      } catch (e) {
+        if (mia !== richiestaN) return;
+        mostraStato('Impossibile caricare i clienti: ' + e.message, true);
+      }
+    }
+
+    /** Disegna la tabella applicando il filtro "Tutti / Hanno ordinato da te". */
+    function disegna() {
+      const visibili = clienti.filter((c) => filtro === 'tutti' || c.ordini > 0);
+      const corpo = document.getElementById('cli-righe');
+      corpo.replaceChildren();
+      visibili.forEach((c) => {
+        const nomeCompleto = [c.nome, c.cognome].filter(Boolean).join(' ');
+        corpo.append(h('tr', {},
+          h('td', {}, h('strong', { text: nomeCompleto || c.username }), nomeCompleto ? h('span', { class: 'cli-user', text: '@' + c.username }) : null),
+          h('td', { class: 'cli-id', text: String(c._id).slice(-6).toUpperCase() }),
+          h('td', { text: dataIT(c.iscrittoIl) }),
+          h('td', { class: 'num', text: String(c.ordini) }),
+          h('td', { class: 'num', text: c.ordini ? EURO.format(c.speso) : '—' }),
+          h('td', { text: dataIT(c.ultimoOrdine) })));
+      });
+
+      const conOrdini = clienti.filter((c) => c.ordini > 0).length;
+      document.getElementById('conta').textContent =
+        `${clienti.length} ${clienti.length === 1 ? 'cliente registrato' : 'clienti registrati'} · ${conOrdini} ${conOrdini === 1 ? 'ha ordinato' : 'hanno ordinato'} da te`;
+      document.getElementById('tabella-box').hidden = !visibili.length;
+      mostraStato(visibili.length ? '' : (clienti.length ? 'Nessun cliente ha ancora ordinato da te.' : 'Nessun cliente trovato.'));
+    }
+
+    /* Avvio: la pagina è riservata ai ristoratori */
+    if (!sessione) {
+      mostraStato('Per vedere i clienti devi accedere come ristoratore.');
+      elStato.append(document.createElement('br'), h('a', { class: 'btn btn--accent', href: 'login.html', style: 'margin-top:1rem' }, 'Accedi'));
+    } else if (sessione.ruolo !== 'ristoratore') {
+      mostraStato('Questa pagina è riservata ai ristoratori.', true);
+    } else {
+      document.getElementById('cli-toolbar').hidden = false;
+      document.getElementById('f-cerca').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(carica, 350); });
+      document.querySelectorAll('#cli-filtro .chip').forEach((b) => b.addEventListener('click', () => {
+        filtro = b.dataset.filtro;
+        document.querySelectorAll('#cli-filtro .chip').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+        disegna();
+      }));
+      carica();
+    }
+  </script>
+</body>
+</html>

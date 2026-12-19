@@ -20,6 +20,12 @@
     ['consegne.html',   'Consegne']
   ];
 
+  // Voci in più che vede solo il ristoratore (elenco clienti e statistiche del suo ristorante)
+  const VOCI_RISTORATORE = [
+    ['clienti.html',     'Clienti'],
+    ['statistiche.html', 'Statistiche']
+  ];
+
   /**
    * Legge la sessione dal token JWT (localStorage "ff_token").
    * Il token si decodifica solo per sapere username e ruolo: la firma la verifica il server.
@@ -82,6 +88,15 @@
       const logo = navbar.querySelector('.navbar__logo');
       if (logo) logo.after(nav); else navbar.prepend(nav);
     }
+    // Solo il ristoratore ha anche la voce "Clienti" (elenco dei clienti registrati)
+    if (sessione && sessione.ruolo === 'ristoratore') {
+      VOCI_RISTORATORE.forEach(([href, testo]) => {
+        if (ul.querySelector('a[href="' + href + '"]')) return;
+        const li = el('li');
+        li.appendChild(el('a', { href }, testo));
+        ul.appendChild(li);
+      });
+    }
     ul.querySelectorAll('a').forEach((a) => {
       if (/^ristorante\.html/.test(a.getAttribute('href'))) a.setAttribute('href', hrefRistorante);
       if (a.getAttribute('href').split('?')[0].toLowerCase() === paginaCorrente()) a.setAttribute('aria-current', 'page');
@@ -126,6 +141,14 @@
       if (/^ristorante\.html/.test(h)) a.setAttribute('href', hrefRistorante);
       if (/^login\.html/.test(h)) a.remove();          // rifaccio io le voci di accesso
     });
+    if (sessione && sessione.ruolo === 'ristoratore') {
+      let dopo = drawer.querySelector('a[href^="consegne"]');
+      VOCI_RISTORATORE.forEach(([href, testo]) => {
+        if (drawer.querySelector('a[href="' + href + '"]')) return;
+        const a = el('a', { href }, testo);
+        dopo.after(a); dopo = a;
+      });
+    }
     drawer.querySelectorAll('[data-ff]').forEach((n) => n.remove());
     if (sessione) {
       const a = el('a', { href: '#', 'data-ff': '1' }, 'Esci (' + sessione.username + ')');

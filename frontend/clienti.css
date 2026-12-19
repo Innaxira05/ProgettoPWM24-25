@@ -1,0 +1,13 @@
+/* clienti.css — pagina "Clienti registrati" (solo ristoratore) */
+.cli-toolbar { display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-end; justify-content: space-between; margin: 1rem 0 1rem; }
+.cli-tabella-box { overflow-x: auto; background: var(--clr-surface); border: 1px solid var(--clr-border); border-radius: var(--radius-md); }
+.cli-tabella { width: 100%; border-collapse: collapse; min-width: 560px; }
+.cli-tabella th {
+  text-align: left; font-family: var(--font-mono); font-size: .65rem; letter-spacing: .1em; text-transform: uppercase;
+  color: var(--clr-muted); padding: .8rem 1rem; border-bottom: 1px solid var(--clr-border);
+}
+.cli-tabella td { padding: .8rem 1rem; border-bottom: 1px solid var(--clr-border); font-size: .92rem; }
+.cli-tabella tr:last-child td { border-bottom: 0; }
+.cli-tabella .num { text-align: right; font-family: var(--font-mono); }
+.cli-user { margin-left: .5rem; color: var(--clr-muted); font-size: .8rem; }
+.cli-id { font-family: var(--font-mono); font-size: .8rem; color: var(--clr-muted); }
